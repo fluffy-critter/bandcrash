@@ -29,6 +29,7 @@ class FileSelector(QWidget):
     """ A file selector textbox with ... button """
 
     def __init__(self, role: FileRole, album_editor=None, text=''):
+        # pylint:disable=no-member
         super().__init__()
 
         layout = QHBoxLayout()
@@ -110,8 +111,8 @@ class FlowLayout(QLayout):
         while item:
             item = self.takeAt(0)
 
-    def addItem(self, item: QLayoutItem, *args, **kws):
-        self._item_list.append(item, *args, **kws)
+    def addItem(self, item: QLayoutItem):
+        self._item_list.append(item)
 
     def count(self):
         return len(self._item_list)
@@ -134,13 +135,13 @@ class FlowLayout(QLayout):
     def hasHeightForWidth(self):
         return True
 
-    def heightForWidth(self, width, *args, **kws):
+    def heightForWidth(self, width):
         # pylint:disable=unused-argument
         height = self._do_layout(QRect(0, 0, width, 0), True)
         return height
 
-    def setGeometry(self, rect, *args, **kws):
-        ret = super().setGeometry(rect, *args, **kws)
+    def setGeometry(self, rect):
+        ret = super().setGeometry(rect)
         self._do_layout(rect, False)
         return ret
 
@@ -197,6 +198,7 @@ class ColorPicker(QWidget):
     """ A color picker button """
 
     def __init__(self, parent=None, label=""):
+        # pylint:disable=no-member
         super().__init__(parent)
 
         self.label = label
@@ -247,6 +249,7 @@ class ErrorMessage(QDialog):
     """ An error box with details; the builtin QMessageBox behaves strangely """
 
     def __init__(self, parent, errors):
+        # pylint:disable=no-member
         super().__init__(parent)
         self.setWindowTitle("Error")
         self.setWindowModality(Qt.WindowModality.WindowModal)

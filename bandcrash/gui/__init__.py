@@ -67,6 +67,7 @@ class PreferencesWindow(QDialog):
     # pylint:disable=too-many-instance-attributes
 
     def __init__(self):
+        # pylint:disable=no-member
         super().__init__()
         LOGGER.debug("Creating prefs window")
         self.setWindowTitle("Bandcrash Preferences")
@@ -267,7 +268,7 @@ class AlbumEditor(QMainWindow):
 
         :param str path: The path to the JSON file
         """
-        # pylint:disable=too-many-statements,too-many-locals
+        # pylint:disable=too-many-statements,too-many-locals,no-member
         super().__init__()
 
         self.setMinimumSize(600, 0)
@@ -973,7 +974,7 @@ class BandcrashApplication(QApplication):
         if not self.windows:
             self.file_open(or_new=True)
 
-    def event(self, evt, *args, **kws):
+    def event(self, evt):
         """Handle an application-level event"""
         LOGGER.debug("Event: %s", evt)
         if evt.type() == QtCore.QEvent.Type.FileOpen:
@@ -981,7 +982,7 @@ class BandcrashApplication(QApplication):
             self.open_file(evt.file())
             return True
 
-        return super().event(evt, *args, **kws)
+        return super().event(evt)
 
 
 def main():

@@ -16,7 +16,7 @@ def get_encoder_args(ext):
     """ Get the encoder arguments for a filetype """
     if ext.lower() in ('jpg', 'jpeg'):
         return {'quality': 99, 'subsampling': 0}
-    if ext.lower() in ('webp'):
+    if ext.lower() in ('webp',):
         return {'quality': 95}
     return {}
 

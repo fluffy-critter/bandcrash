@@ -17,6 +17,7 @@ class _Encoder(QDialog):
     signal = Signal(concurrent.futures.Future)
 
     def __init__(self, parent, pool, futures):
+        # pylint:disable=no-member
         super().__init__(parent)
         self.setWindowTitle("Encoding album")
         self.setWindowModality(Qt.WindowModality.WindowModal)

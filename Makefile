@@ -33,7 +33,7 @@ pylint:
 
 .PHONY: typing
 typing:
-	poetry run ty check
+	poetry run mypy -p bandcrash --ignore-missing-imports --check-untyped-defs
 
 .PHONY: preflight
 preflight:

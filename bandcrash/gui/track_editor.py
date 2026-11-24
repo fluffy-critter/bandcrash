@@ -281,6 +281,7 @@ class TrackListEditor(QSplitter):
     )
 
     def __init__(self, parent):
+        # pylint:disable=no-member
         super().__init__(parent)
         LOGGER.debug("TrackListEditor.__init__ %s", parent)
 

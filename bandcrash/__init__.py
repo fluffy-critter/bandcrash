@@ -26,8 +26,7 @@ try:
     from .__version__ import __version__
 except ImportError:
     import importlib.metadata
-    __version__ = importlib.metadata.version(
-        'bandcrash')  # ty:ignore[invalid-assignment]
+    __version__ = importlib.metadata.version('bandcrash')
 
 LOGGER = logging.getLogger(__name__)
 

@@ -9,10 +9,10 @@ repository = "https://github.com/fluffy-critter/bandcrash"
 documentation = "https://bandcrash.readthedocs.io/"
 
 [tool.poetry.dependencies]
-python = ">=3.12,<3.14"
+python = ">=3.13,<3.15"
 mutagen = "^1.45.1"
 chardet = "^4.0.0"
-pyside6 = { version = ">=6.8,<6.9", optional = true }
+pyside6 = { version = ">=6.12,<6.13", optional = true }
 pyffmpeg = "^2.4.2.18.1"
 pillow = "^13.0.0"
 camptown = "^0.3.7"
@@ -22,16 +22,16 @@ smartquote = "^0.1.0"
 
 
 [tool.poetry.group.dev.dependencies]
-autopep8 = "^2.0.4"
-isort = "^5.12.0"
-pylint = "^3.0.1"
+autopep8 = "^2.3.2"
+isort = "^9.0.2"
+pylint = "^4.1.4"
 types-chardet = "^5.0.4.6"
-pyinstaller = "^6.0.0"
-pyside6-stubs = "^6.4.2.0"
-sphinx = "^7.2.6"
+pyinstaller = "^6.22.3"
+pyside6-stubs = "^6.7.3.0"
+sphinx = "^9.2.0"
 sphinx-copybutton = "^0.5.2"
-types-pyside6 = "^6.10.1.1"
-ty = "^0.0.30"
+types-pyside6 = "^6.10.3.0"
+mypy = "^2.4.1"
 
 [tool.poetry.extras]
 gui = [ "pyside6" ]
