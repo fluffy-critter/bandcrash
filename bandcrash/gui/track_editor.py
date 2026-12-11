@@ -245,6 +245,9 @@ class TrackListEditor(QSplitter):
         def update_name(self):
             """ Update the display name """
             self.setText(self.display_name)
+            font = self.font()
+            font.setBold(self.track_data.get('heading', False))
+            self.setFont(font)
 
         @property
         def display_name(self):

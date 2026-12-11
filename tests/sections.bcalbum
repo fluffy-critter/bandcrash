@@ -7,8 +7,8 @@
    "tracks": [
       {
          "title": "DISC 1: The Beginning",
-         "heading": true,
-         "new_disc": true
+         "new_disc": true,
+         "heading": true
       },
       {
          "filename": "album/test track.wav",
