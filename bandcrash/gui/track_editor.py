@@ -65,7 +65,7 @@ class TrackEditor(QScrollArea):
         layout.addRow("Title", self.title)
 
         track_options = FlowLayout()
-        track_options.setContentsMargins(0,0,0,0)
+        track_options.setContentsMargins(0, 0, 0, 0)
 
         self.heading = QCheckBox("Section heading")
         self.new_disc = QCheckBox("New disc")
@@ -75,7 +75,6 @@ class TrackEditor(QScrollArea):
         track_options.addWidget(self.explicit)
 
         layout.addRow("Track options", track_options)
-
 
         self.preview = QRadioButton("Preview")
         self.listed = QRadioButton("Listed")
@@ -138,9 +137,9 @@ class TrackEditor(QScrollArea):
             ('heading', self.heading),
             ('new_disc', self.new_disc),
             ('explicit', self.explicit),
-            ):
+        ):
             checkbox.setCheckState(
-            datatypes.to_checkstate(self.data.get(key, False)))
+                datatypes.to_checkstate(self.data.get(key, False)))
 
     def apply(self):
         """ Apply our data to the backing data """
@@ -436,8 +435,9 @@ class TrackListEditor(QSplitter):
         """ Add an empty track to the bottom of the list """
         LOGGER.debug("TrackListEditor.add_empty_button")
         self.album_editor.record_undo()
-        track = {}
-        self.track_listing.addItem(TrackListEditor.TrackItem(len(self.data), track))
+        track: typing.Dict[str, typing.Any] = {}
+        self.track_listing.addItem(
+            TrackListEditor.TrackItem(len(self.data), track))
         self.data.append(track)
         self.apply()
 
