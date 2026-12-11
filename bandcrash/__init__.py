@@ -520,35 +520,17 @@ def set_butler_options(config):
     timestamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     config.butler_args.append(f'--userversion={timestamp}')
 
+
 def prepare_metadata(album):
     """ Set up album-level metadata """
     album = copy.deepcopy(album)
 
-    disc_num:typing.Optional[int] = None
-    track_num = 0
-
-    # Detect if disc numbers are being assigned anywhere
-    for track in album['tracks']:
-        if track.get('new_disc'):
-            disc_num = 0
-            break
-
-    for track in album['tracks']:
-        if track.get('new_disc'):
-            disc_num += 1
-            track_num = 0
-
-        if track.get('numbered', track.get('filename') or not track.get('heading')):
-            track_num += 1
+    for track, track_num, disc_num in util.enumerate_tracks(album['tracks']):
+        if track_num is not None:
             track['track_num'] = track_num
-            if disc_num == 0:
-                # We are assigning discs but didn't get an initial new_disc signal
-                disc_num = 1
-            if disc_num is not None:
-                track['disc_num'] = disc_num
-
-    if disc_num is not None:
-        album['num_discs'] = disc_num
+        if disc_num is not None:
+            track['disc_num'] = disc_num
+            album['num_discs'] = disc_num
 
     return album
 
