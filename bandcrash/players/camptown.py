@@ -55,6 +55,9 @@ class Player:
                 ('lyrics', 'lyrics'),
                 ('about', 'about'),
                 ('duration', 'duration'),
+                ('heading', 'heading'),
+                ('new_disc', 'new_disc'),
+                ('track_num', 'track_num'),
             ):
                 if key in track:
                     out[tgt] = track[key]

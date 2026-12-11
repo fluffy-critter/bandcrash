@@ -525,9 +525,9 @@ def prepare_metadata(album):
     """ Set up album-level metadata """
     album = copy.deepcopy(album)
 
+    # apply the track and disc number metadata for multi-disc sets
     for track, track_num, disc_num in util.enumerate_tracks(album['tracks']):
-        if track_num is not None:
-            track['track_num'] = track_num
+        track['track_num'] = track_num
         if disc_num is not None:
             track['disc_num'] = disc_num
             album['num_discs'] = disc_num

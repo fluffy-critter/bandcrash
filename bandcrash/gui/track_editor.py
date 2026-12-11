@@ -145,7 +145,7 @@ class TrackEditor(QScrollArea):
         """ Apply our data to the backing data """
         # pylint:disable=too-many-branches
 
-        if not self.data:
+        if self.data is None:
             LOGGER.debug("TrackEditor apply - no data")
             return
 

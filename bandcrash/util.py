@@ -307,7 +307,7 @@ def enumerate_tracks(tracks):
             break
 
     for track in tracks:
-        track_num = None
+        track_num: typing.Union[int, bool] = False
         if track.get('new_disc'):
             cur_disc += 1
             cur_track = 0

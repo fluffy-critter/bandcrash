@@ -71,9 +71,9 @@ autopep8==2.3.2 ; python_version >= "3.13" and python_version < "3.15" \
 babel==2.19.0 ; python_version >= "3.13" and python_version < "3.15" \
     --hash=sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b \
     --hash=sha256:fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27
-camptown==0.3.21 ; python_version >= "3.13" and python_version < "3.15" \
-    --hash=sha256:1fb4b8d7e4c6a39f0071527e63c78b8809c93d38c36a67f0e9ec0d983e5e9a91 \
-    --hash=sha256:6530b9228b7b3815b329bf2ca6c9ee48f7b89d84bfd49d2cd79529e5d064571a
+camptown==0.4.0 ; python_version >= "3.13" and python_version < "3.15" \
+    --hash=sha256:1a8b54f61996374de4659b0c7b83f11d9b28babe59e9b124d79b03d0c6bc77c6 \
+    --hash=sha256:c772e4c4f39271aef29ae023f479c2035c89b8882e10d2453779bd2cac04a9ef
 certifi==2026.11.20 ; python_version >= "3.13" and python_version < "3.15" \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
     --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
