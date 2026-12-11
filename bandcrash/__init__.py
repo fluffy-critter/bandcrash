@@ -93,6 +93,12 @@ def encode_mp3(in_path, out_path, idx, album, track, encode_args, cover_art=None
         if art_tags:
             LOGGER.info("%s: Got art tags of size %d", out_path, len(art_tags))
 
+    disc_num = None
+    if 'disc_num' in track:
+        disc_num = str(track['disc_num'])
+        if 'num_discs' in album:
+            disc_num += f'/{album["num_discs"]}'
+
     tag_mp3(out_path, {
         id3.TYER: str(album['year']) if 'year' in album else None,
         id3.TALB: album.get('title'),
@@ -102,7 +108,7 @@ def encode_mp3(in_path, out_path, idx, album, track, encode_args, cover_art=None
         id3.TOPE: track.get('cover_of', album.get('cover_of')),
 
         id3.TRCK: str(track.get('track_num', idx)),
-        id3.TPOS: str(track.get('disc_num')) if 'disc_num' in track else None,
+        id3.TPOS: disc_num,
         id3.TIT1: track.get('group'),
         id3.TIT2: track_tag_title(track),
 
@@ -199,6 +205,7 @@ def tag_vorbis(tags, idx, album, track):
         'TITLE': track_tag_title(track),
         'TRACKNUMBER': str(track.get('track_num', idx)),
         'DISCNUMBER': str(track['disc_num']) if 'disc_num' in track else None,
+        'DISCTOTAL': str(album['num_discs']) if 'num_discs' in album else None,
         'GENRE': track.get('genre', album.get('genre')),
         'LYRICS': util.strip_markdown(util.text_to_lines(track.get('lyrics'))),
         'DESCRIPTION': track.get('comment'),
@@ -539,6 +546,9 @@ def prepare_metadata(album):
                 disc_num = 1
             if disc_num is not None:
                 track['disc_num'] = disc_num
+
+    if disc_num is not None:
+        album['num_discs'] = disc_num
 
     return album
 
