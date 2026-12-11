@@ -64,6 +64,19 @@ class TrackEditor(QScrollArea):
         layout.addRow("Audio file", self.filename)
         layout.addRow("Title", self.title)
 
+        track_options = FlowLayout()
+        track_options.setContentsMargins(0,0,0,0)
+
+        self.heading = QCheckBox("Section heading")
+        self.new_disc = QCheckBox("New disc")
+        self.explicit = QCheckBox("Explicit")
+        track_options.addWidget(self.heading)
+        track_options.addWidget(self.new_disc)
+        track_options.addWidget(self.explicit)
+
+        layout.addRow("Track options", track_options)
+
+
         self.preview = QRadioButton("Preview")
         self.listed = QRadioButton("Listed")
         self.hidden = QRadioButton("Hidden")
@@ -78,10 +91,7 @@ class TrackEditor(QScrollArea):
         player_options.addWidget(self.preview)
         player_options.addWidget(self.listed)
         player_options.addWidget(self.hidden)
-        layout.addRow("Track type", player_options)
-
-        self.explicit = QCheckBox("Explicit")
-        player_options.addWidget(self.explicit)
+        layout.addRow("Player options", player_options)
 
         layout.addRow("Genre", self.genre)
         layout.addRow("Grouping", self.group)
@@ -124,8 +134,13 @@ class TrackEditor(QScrollArea):
         self.preview.setChecked(preview)
         self.listed.setChecked(listed)
 
-        self.explicit.setCheckState(
-            datatypes.to_checkstate(self.data.get('explicit', False)))
+        for key, checkbox in (
+            ('heading', self.heading),
+            ('new_disc', self.new_disc),
+            ('explicit', self.explicit),
+            ):
+            checkbox.setCheckState(
+            datatypes.to_checkstate(self.data.get(key, False)))
 
     def apply(self):
         """ Apply our data to the backing data """
@@ -174,6 +189,8 @@ class TrackEditor(QScrollArea):
         ))
 
         datatypes.apply_checkbox_fields(self.data, (
+            ('heading', self.heading, False),
+            ('new_disc', self.new_disc, False),
             ('explicit', self.explicit, False),
         ))
 
