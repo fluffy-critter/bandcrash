@@ -101,7 +101,8 @@ def encode_mp3(in_path, out_path, idx, album, track, encode_args, cover_art=None
         id3.TPE2: album.get('artist'),
         id3.TOPE: track.get('cover_of', album.get('cover_of')),
 
-        id3.TRCK: str(idx) if idx is not None else None,
+        id3.TRCK: str(track.get('track_num', idx)),
+        id3.TPOS: str(track.get('disc_num')) if 'disc_num' in track else None,
         id3.TIT1: track.get('group'),
         id3.TIT2: track_tag_title(track),
 
@@ -196,7 +197,8 @@ def tag_vorbis(tags, idx, album, track):
         'ARTIST': track.get('artist', album.get('artist')),
         'ALBUM': album.get('title'),
         'TITLE': track_tag_title(track),
-        'TRACKNUMBER': str(idx),
+        'TRACKNUMBER': str(track.get('track_num', idx)),
+        'DISCNUMBER': str(track['disc_num']) if 'disc_num' in track else None,
         'GENRE': track.get('genre', album.get('genre')),
         'LYRICS': util.strip_markdown(util.text_to_lines(track.get('lyrics'))),
         'DESCRIPTION': track.get('comment'),
@@ -426,7 +428,11 @@ def encode_tracks(config, album, protections, pool, futures):
     preview_filemap: dict[str, str] = {}
 
     for idx, track in enumerate(album['tracks'], start=1):
-        base_filename = f'{idx:02d} '
+        track_num = track.get('track_num', idx)
+        base_filename = f'{track_num:02d} '
+        if 'disc_num' in track:
+            base_filename = f'{track['disc_num']}-{base_filename}'
+
         if 'artist' in track:
             base_filename += f"{track['artist']} - "
         base_filename += track.get('title', '')
@@ -507,6 +513,35 @@ def set_butler_options(config):
     timestamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     config.butler_args.append(f'--userversion={timestamp}')
 
+def prepare_metadata(album):
+    """ Set up album-level metadata """
+    album = copy.deepcopy(album)
+
+    disc_num:typing.Optional[int] = None
+    track_num = 0
+
+    # Detect if disc numbers are being assigned anywhere
+    for track in album['tracks']:
+        if track.get('new_disc'):
+            disc_num = 0
+            break
+
+    for track in album['tracks']:
+        if track.get('new_disc'):
+            disc_num += 1
+            track_num = 0
+
+        if track.get('numbered', track.get('filename') or not track.get('heading')):
+            track_num += 1
+            track['track_num'] = track_num
+            if disc_num == 0:
+                # We are assigning discs but didn't get an initial new_disc signal
+                disc_num = 1
+            if disc_num is not None:
+                track['disc_num'] = disc_num
+
+    return album
+
 
 def process(config, album, pool, futures):
     """
@@ -544,9 +579,7 @@ def process(config, album, pool, futures):
     """
     # pylint:disable=too-many-branches,too-many-statements
 
-    # Make a copy of the dict, since some pipeline steps mutate it and we want
-    # to be nice to the caller
-    album = copy.deepcopy(album)
+    album = prepare_metadata(album)
 
     # Coerce album configuration to app configuration if it hasn't been specified
     LOGGER.debug("config = %s", config)
