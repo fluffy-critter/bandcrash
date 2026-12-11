@@ -302,6 +302,8 @@ class TrackListEditor(QSplitter):
 
         self.button_add = QPushButton("+")
         self.button_add.clicked.connect(self.add_track_button)
+        self.button_add_empty = QPushButton("E")
+        self.button_add_empty.clicked.connect(self.add_empty_button)
         self.button_delete = QPushButton("-")
         self.button_delete.clicked.connect(self.delete_track)
         self.button_move_up = QPushButton("^")
@@ -313,6 +315,7 @@ class TrackListEditor(QSplitter):
         buttons.setSpacing(0)
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.addWidget(self.button_add)
+        buttons.addWidget(self.button_add_empty)
         buttons.addWidget(self.button_delete)
         buttons.addStretch(1000)
         buttons.addWidget(self.button_move_up)
@@ -408,6 +411,15 @@ class TrackListEditor(QSplitter):
                 role, os.path.dirname(ref_file))
 
         self.add_files(filenames)
+
+    def add_empty_button(self):
+        """ Add an empty track to the bottom of the list """
+        LOGGER.debug("TrackListEditor.add_empty_button")
+        self.album_editor.record_undo()
+        track = {'title': '---'}
+        self.track_listing.addItem(TrackListEditor.TrackItem(len(self.data), track))
+        self.data.append(track)
+        self.apply()
 
     @property
     def current_row(self):
