@@ -436,7 +436,7 @@ class TrackListEditor(QSplitter):
         """ Add an empty track to the bottom of the list """
         LOGGER.debug("TrackListEditor.add_empty_button")
         self.album_editor.record_undo()
-        track = {'title': '---'}
+        track = {}
         self.track_listing.addItem(TrackListEditor.TrackItem(len(self.data), track))
         self.data.append(track)
         self.apply()
