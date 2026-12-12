@@ -296,7 +296,7 @@ class Bandcrash:
                             input_filename,
                             out_path(target, base_filename, target),
                             encode_args,
-                            cover_art=1500)
+                            cover_art=self.config.cover_art_size)
 
             # preview is different because it generates the filename at encode time and has
             # limited metadata
