@@ -88,12 +88,12 @@ class Options:
     ffmpeg_path: str = dataclasses.field(default_factory=default_ffmpeg)
 
     preview_encoder_args: list[str] = dataclasses.field(
-        default_factory=["-q:a", "7", "-c:a", "libmp3lame"].copy
+        default_factory=["-q:a", "5", "-c:a", "libmp3lame"].copy
     )
     mp3_encoder_args: list[str] = dataclasses.field(
         default_factory=["-q:a", "0", "-c:a", "libmp3lame"].copy)
     ogg_encoder_args: list[str] = dataclasses.field(
-        default_factory=["-q:a", "3"].copy
+        default_factory=["-q:a", "2"].copy
     )
     flac_encoder_args: list[str] = dataclasses.field(default_factory=list)
 
