@@ -118,7 +118,7 @@ class PreferencesWindow(QDialog):
         layout.addRow("Butler binary", self.butler_path)
         connect_button = QPushButton("Connect")
         # type:ignore[union-attr]
-        self.butler_path.layout().addWidget(connect_button)
+        self.butler_path.getLayout().addWidget(connect_button)
         connect_button.clicked.connect(self.connect_butler)
 
         buttons = QHBoxLayout()

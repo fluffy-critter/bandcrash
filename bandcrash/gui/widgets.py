@@ -32,19 +32,19 @@ class FileSelector(QWidget):
         # pylint:disable=no-member
         super().__init__()
 
-        layout = QHBoxLayout()
-        layout.setSpacing(0)
-        layout.setContentsMargins(0, 0, 0, 0)
+        self.layout = QHBoxLayout()
+        self.layout.setSpacing(0)
+        self.layout.setContentsMargins(0, 0, 0, 0)
 
-        self.setLayout(layout)
+        self.setLayout(self.layout)
 
         self.role = role
         self.album_editor = album_editor
         self.file_path = QLineEdit(text)
         self.button = QPushButton("...")
 
-        layout.addWidget(self.file_path)
-        layout.addWidget(self.button)
+        self.layout.addWidget(self.file_path)
+        self.layout.addWidget(self.button)
 
         self.button.clicked.connect(self.choose_file)
 
@@ -88,9 +88,9 @@ class FileSelector(QWidget):
         # pylint:disable=invalid-name
         return self.file_path.setText(text)
 
-    def layout(self) -> QLayout:
-        return typing.cast(QLayout, super(self))
-
+    def getLayout(self):
+        """ get the layout container """
+        return self.layout
 
 class FlowLayout(QLayout):
     """ Layout with reflow

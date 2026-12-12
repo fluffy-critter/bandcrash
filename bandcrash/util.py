@@ -5,12 +5,14 @@ import logging
 import os
 import os.path
 import re
+import shutil
 import string
 import subprocess
 import typing
 
 import chardet
 import mistune
+import pyffmpeg
 from unidecode import unidecode
 
 LOGGER = logging.getLogger(__name__)
@@ -192,9 +194,8 @@ def populate_album(input_dir: str, album: typing.Optional[dict] = None):
 @functools.lru_cache()
 def ffmpeg_path():
     """ Get the path to the bundled FFMPEG binary """
-    import pyffmpeg
-    ffmpeg = pyffmpeg.FFmpeg().get_ffmpeg_bin()
-    LOGGER.debug("Got ffmpeg binary: %s", ffmpeg)
+    ffmpeg = shutil.which('ffmpeg') or pyffmpeg.FFmpeg().get_ffmpeg_bin()
+    LOGGER.debug("Found ffmpeg: %s", ffmpeg)
     return ffmpeg
 
 
