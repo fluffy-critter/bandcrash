@@ -60,7 +60,7 @@ class CDWriter:
     # pylint:disable=too-many-instance-attributes
 
     def __init__(self, input_dir, output_dir, subdir, album, protections,
-        title:typing.Optional[str]=None, fname='album.bin'):
+                 title: typing.Optional[str] = None, fname='album.bin'):
         # pylint:disable=too-many-positional-arguments,too-many-arguments
         self.input_dir = input_dir
         self.output_dir = output_dir
@@ -70,7 +70,7 @@ class CDWriter:
         self.title = title if title is not None else album.get('title', None)
 
         # array of (track_dict, offset, duration)
-        self.tracks = []
+        self.tracks: list[tuple[dict, int, int]] = []
 
         self.timecode = 0   # current timecode, in samples
 
@@ -100,7 +100,8 @@ class CDWriter:
 
         if track.get('filename'):
             infile = os.path.join(self.input_dir, track['filename'])
-            target = os.path.join(self.output_dir, self.protect_name(f'track-{idx}.tmp.pcm'))
+            target = os.path.join(
+                self.output_dir, self.protect_name(f'track-{idx}.tmp.pcm'))
             LOGGER.debug("Converting %s to %s as raw", infile, target)
             try:
                 util.run_encoder(infile, target, [
@@ -231,7 +232,8 @@ class CDWriter:
         """ Write out an easily-parsed track listing file """
         LOGGER.info("Writing TSV file to %s", fname)
 
-        with open(os.path.join(self.output_dir, self.protect_name(fname)), 'w', encoding='utf-8') as tsv:
+        with open(os.path.join(self.output_dir,
+                               self.protect_name(fname)), 'w', encoding='utf-8') as tsv:
             print('Index\tTitle\tDuration\tStart Time\tPerformer\tComposer', file=tsv)
 
             def get_prop(track, key):
@@ -249,6 +251,7 @@ class CDWriter:
 
         self.protections.add(self.protect_name(fname))
 
+
 def split_discs(tracks):
     """ Convert a span of tracks into an array of discs """
     cur_disc: list[dict] = []
@@ -263,6 +266,7 @@ def split_discs(tracks):
 
 def encode(album, input_dir, output_dir, protections, pool):
     """ Run the bincue output process """
+    # pylint:disable=too-many-locals
     discs = split_discs(album['tracks'])
     futures: list[concurrent.futures.Future] = []
 
@@ -276,7 +280,7 @@ def encode(album, input_dir, output_dir, protections, pool):
         futures.append(future)
         return future
 
-    for num,tracks in enumerate(discs,start=1):
+    for num, tracks in enumerate(discs, start=1):
         LOGGER.info("Disc %d", num)
         last_step = None
 
@@ -291,7 +295,7 @@ def encode(album, input_dir, output_dir, protections, pool):
             subdir = None
 
         processor = CDWriter(input_dir, output_dir, subdir,
-            album, protections, title=title)
+                             album, protections, title=title)
 
         for track in tracks:
             if track.get('filename'):
