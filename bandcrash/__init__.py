@@ -92,6 +92,8 @@ class Bandcrash:
         if not targets:
             LOGGER.warning("I was asked to do nothing, and nothing I shall do")
 
+        self.ffmpeg.check_targets(targets)
+
         # PHASE 1: Encode
         self.encode_tracks(targets, album, protections, pool, futures)
         self.distribute_cover_art(targets, album, protections)

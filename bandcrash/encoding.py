@@ -16,6 +16,20 @@ class FFmpeg:
 
     def __init__(self, ffmpeg_path):
         self.path = ffmpeg_path
+        LOGGER.info("Using encoder at %s", ffmpeg_path)
+
+    def check_targets(self, targets):
+        """ Check to see if we can perform the encoding tasks """
+        output = subprocess.run([self.path, '-version'], check=False, capture_output=True,
+                                creationflags=getattr(
+            subprocess, 'CREATE_NO_WINDOW', 0),
+        ).stdout.decode()
+
+        if 'mp3' in targets and 'libmp3lame' not in output:
+            raise RuntimeError("mp3 format requested but FFmpeg wasn't built with libmp3lame")
+
+        if 'ogg' in targets and 'libvorbis' not in output:
+            raise RuntimeError("ogg format requested but FFmpeg wasn't built with libvorbis")
 
     def get_duration(self, infile):
         """ Get the duration of an audio file, in seconds """
