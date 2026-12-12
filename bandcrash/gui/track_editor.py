@@ -123,8 +123,9 @@ class TrackEditor(QScrollArea):
             widget.setText(self.data.get(key, ''))
 
         self.lyrics.document().setPlainText(
-            util.text_to_lines(self.data.get('lyrics', '')))
-        self.about.document().setPlainText(util.text_to_lines(self.data.get('about', '')))
+            util.get_multiline_text(self.data.get('lyrics', '')))
+        self.about.document().setPlainText(
+            util.get_multiline_text(self.data.get('about', '')))
 
         hidden = self.data.get('hidden', False)
         preview = self.data.get('preview', True) and not hidden

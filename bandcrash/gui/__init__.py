@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QErrorMessage,
                                QLabel, QLineEdit, QMainWindow, QMessageBox,
                                QPushButton, QSpinBox, QWidget)
 
-from .. import __version__, util
+from .. import util
 from . import datatypes, encoder, widgets
 from .file_utils import FileRole
 from .track_editor import TrackListEditor
@@ -120,6 +120,10 @@ class PreferencesWindow(QDialog):
         # type:ignore[union-attr]
         self.butler_path.getLayout().addWidget(connect_button)
         connect_button.clicked.connect(self.connect_butler)
+
+        self.ffmpeg_path = widgets.FileSelector(
+            FileRole.BINARY, text=defaults.ffmpeg_path)
+        layout.addRow("FFmpeg binary", self.ffmpeg_path)
 
         buttons = QHBoxLayout()
 
@@ -885,7 +889,7 @@ class AlbumEditor(QMainWindow):
     def show_about_box(self):
         """Show the about box for the app"""
         QMessageBox.about(self, "Bandcrash",
-                          f"Bandcrash version {__version__}")
+                          f"Bandcrash version {util.get_version()}")
 
     def closeEvent(self, event):
         self.apply()
@@ -997,7 +1001,7 @@ def main():
         "-v", "--verbosity", action="count", help="increase output verbosity", default=0
     )
     parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {__version__}"
+        "--version", action="version", version=f"%(prog)s {util.get_version()}"
     )
     parser.add_argument("open_files", type=str, nargs="*")
     parser.add_argument(

@@ -1,21 +1,34 @@
 """ Common functions """
-import functools
 import hashlib
+import importlib
 import logging
 import os
 import os.path
 import re
-import shutil
 import string
-import subprocess
 import typing
 
 import chardet
 import mistune
-import pyffmpeg
 from unidecode import unidecode
 
 LOGGER = logging.getLogger(__name__)
+
+
+def get_version():
+    """ get the bandcrash build version """
+    try:
+        from . import __version__
+        return __version__.__version__
+    except ImportError:
+        pass
+
+    try:
+        return importlib.metadata.version('bandcrash')
+    except AttributeError:
+        pass
+
+    return 'local'
 
 
 def is_newer(src: str, dest: str) -> bool:
@@ -191,42 +204,17 @@ def populate_album(input_dir: str, album: typing.Optional[dict] = None):
     return album
 
 
-@functools.lru_cache()
-def ffmpeg_path():
-    """ Get the path to the bundled FFMPEG binary """
-    ffmpeg = shutil.which('ffmpeg') or pyffmpeg.FFmpeg().get_ffmpeg_bin()
-    LOGGER.debug("Found ffmpeg: %s", ffmpeg)
-    return ffmpeg
-
-
-def get_audio_duration(path):
-    """ Abuse `ffmpeg -i` to get the audio duration, in seconds
-
-    Would normally use pyffmpeg.FFprobe but see
-    https://github.com/deuteronomy-works/pyffmpeg/issues/667
-    """
-    output = subprocess.run([ffmpeg_path(),
-                            '-hide_banner',
-                             '-i', path], check=False,
-                            capture_output=True,
-                            creationflags=getattr(
-        subprocess, 'CREATE_NO_WINDOW', 0),
-    )
-
-    text = output.stderr.decode().splitlines()
-    for line in text:
-        if match := re.search(r'Duration: *([0-9.:]+)', line):
-            total = 0.0
-            for chunk in match.group(1).split(':'):
-                total = total*60 + float(chunk)
-            return total
-    return 0
-
-
-def text_to_lines(text):
+def get_multiline_text(text, base_dir: typing.Optional[str] = None):
     """ Convert a string or a list of strings into a single string, newline-separated """
+    if isinstance(text, str) and base_dir is not None:
+        # check to see if this is actually referring to an external file
+        textfile = os.path.join(base_dir, text)
+        if os.path.isfile(textfile):
+            text = read_lines(textfile)
+
     if isinstance(text, list):
         text = '\n'.join(text)
+
     return text
 
 
@@ -263,38 +251,6 @@ def file_md5(fname):
     return md5.hexdigest()
 
 
-def run_encoder(infile, outfile, args):
-    """ Run an encoder; if the encode process fails, delete the file
-
-    :param str outfile: The output file path
-    :param list args: The entire arglist (including output file path)
-    """
-
-    if not os.path.isfile(infile):
-        raise FileNotFoundError(f"Can't encode {outfile}: {infile} not found")
-
-    if is_newer(infile, outfile):
-        try:
-            subprocess.run([ffmpeg_path(),
-                            '-hide_banner', '-loglevel', 'error',
-                            '-nostdin',
-                            '-i', infile,
-                            *args,
-                            '-y', outfile], check=True,
-                           capture_output=True,
-                           creationflags=getattr(
-                               subprocess, 'CREATE_NO_WINDOW', 0),
-                           )
-        except subprocess.CalledProcessError as err:
-            os.remove(outfile)
-            raise RuntimeError(
-                f'Error {err.returncode} encoding {outfile}: {err.output}') from err
-        except KeyboardInterrupt as err:
-            os.remove(outfile)
-            raise RuntimeError(
-                f'User aborted while encoding {outfile}') from err
-
-
 def enumerate_tracks(tracks):
     """ Given a set of tracks, return their track and disc numbers as well """
     cur_track = 0
@@ -321,3 +277,23 @@ def enumerate_tracks(tracks):
                 cur_disc = 1
 
         yield track, track_num, cur_disc if has_discs else None
+
+
+def seconds_to_timestamp(duration):
+    """ Convert a duration (in seconds) to a timestamp like h:mm:ss """
+    minutes, seconds = divmod(round(duration), 60)
+    hours, minutes = divmod(minutes, 60)
+
+    if hours:
+        return f'{hours:.0f}:{minutes:02.0f}:{seconds:02.0f}'
+    return f'{minutes:.0f}:{seconds:02.0f}'
+
+
+def seconds_to_datetime(duration):
+    """ Convert a duration (in seconds) to an HTML5 datetime like 3h 5m 10s """
+    minutes, seconds = divmod(duration, 60)
+    hours, minutes = divmod(minutes, 60)
+
+    if hours:
+        return f'{hours:.0f}h {minutes:.0f}m {seconds:.0f}s'
+    return f'{minutes:.0f}m {seconds:.0f}s'

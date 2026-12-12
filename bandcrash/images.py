@@ -113,6 +113,32 @@ def fix_orientation(image: PIL.Image.Image) -> PIL.Image.Image:
     return image
 
 
+def generate_art_tags(album, track, size, make_tag_func):
+    """ Generate a set of art tags for a track
+
+    :param dict album: The album's data
+    :param dict track: The track's data
+    :param int size: The maximum rendition size
+    :param make_tag_func: Function to create the tag from the rendition, with
+        arguments: img, picture_type, description
+    """
+    from mutagen import id3
+    art_tags = []
+    for container, picture_type, desc in (
+        (album, id3.PictureType.COVER_FRONT, 'Front Cover'),
+        (track, id3.PictureType.OTHER, 'Song Cover')
+    ):
+        if 'artwork_path' in container:
+            try:
+                img = generate_image(container['artwork_path'], size)
+                art_tags.append(make_tag_func(img, picture_type, desc))
+            except Exception:  # pylint:disable=broad-exception-caught
+                LOGGER.exception(
+                    "Got an error converting image %s", container['artwork_path'])
+
+    return art_tags
+
+
 @functools.lru_cache()
 def known_extensions():
     """ Get a list of known image file extensions """

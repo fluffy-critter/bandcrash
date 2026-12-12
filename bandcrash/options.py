@@ -3,19 +3,38 @@
 import dataclasses
 import os
 import shutil
+import subprocess
 import typing
+import functools
+
+import pyffmpeg
 
 
 def default_path(tool):
-    """Wrapper to keep Sphinx from exposing local build info to the world"""
+    """ Factory method to find a tool's default path """
 
     def get():
         return shutil.which(tool)
 
     return get
 
+@functools.lru_cache()
+def default_ffmpeg():
+    """ Get the path to the default ffmpeg """
 
-DEFAULT_BUTLER_PATH = shutil.which("butler")
+    # see if there's an ffmpeg on the path
+    ffmpeg = shutil.which('ffmpeg')
+    if ffmpeg:
+        # need to see if it supports vorbis (otherwise things will break badly)
+        output = subprocess.run([ffmpeg, '-version'], check=False, capture_output=True,
+                                creationflags=getattr(
+            subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+        if '--enable-libvorbis' in output.stdout.decode():
+            return ffmpeg
+
+    ffmpeg = pyffmpeg.FFmpeg().get_ffmpeg_bin()
+    return ffmpeg
 
 
 @dataclasses.dataclass
@@ -66,13 +85,15 @@ class Options:
 
     num_threads: int = os.cpu_count() or 4  # Number of threads to use for encoding
 
+    ffmpeg_path: str = dataclasses.field(default_factory=default_ffmpeg)
+
     preview_encoder_args: list[str] = dataclasses.field(
-        default_factory=["-q:a", "5"].copy
+        default_factory=["-q:a", "7", "-c:a", "libmp3lame"].copy
     )
     mp3_encoder_args: list[str] = dataclasses.field(
-        default_factory=["-q:a", "0"].copy)
+        default_factory=["-q:a", "0", "-c:a", "libmp3lame"].copy)
     ogg_encoder_args: list[str] = dataclasses.field(
-        default_factory=["-q:a", "0"].copy
+        default_factory=["-q:a", "3"].copy
     )
     flac_encoder_args: list[str] = dataclasses.field(default_factory=list)
 

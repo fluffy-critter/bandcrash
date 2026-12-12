@@ -3,7 +3,6 @@
 import logging
 import os
 import os.path
-import typing
 
 from PySide6.QtCore import QMargins, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QColor
@@ -32,19 +31,19 @@ class FileSelector(QWidget):
         # pylint:disable=no-member
         super().__init__()
 
-        self.layout = QHBoxLayout()
-        self.layout.setSpacing(0)
-        self.layout.setContentsMargins(0, 0, 0, 0)
+        self.layout_container = QHBoxLayout()
+        self.layout_container.setSpacing(0)
+        self.layout_container.setContentsMargins(0, 0, 0, 0)
 
-        self.setLayout(self.layout)
+        self.setLayout(self.layout_container)
 
         self.role = role
         self.album_editor = album_editor
         self.file_path = QLineEdit(text)
         self.button = QPushButton("...")
 
-        self.layout.addWidget(self.file_path)
-        self.layout.addWidget(self.button)
+        self.layout_container.addWidget(self.file_path)
+        self.layout_container.addWidget(self.button)
 
         self.button.clicked.connect(self.choose_file)
 
@@ -90,7 +89,9 @@ class FileSelector(QWidget):
 
     def getLayout(self):
         """ get the layout container """
-        return self.layout
+        # pylint:disable=invalid-name
+        return self.layout_container
+
 
 class FlowLayout(QLayout):
     """ Layout with reflow
