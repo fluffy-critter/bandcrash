@@ -8,6 +8,7 @@ import concurrent.futures
 import copy
 import datetime
 import functools
+import importlib.metadata
 import itertools
 import json
 import logging
@@ -18,15 +19,8 @@ import subprocess
 import typing
 
 import PIL.Image
-import smartquote
 
-from . import cdda, images, util
-
-try:
-    from .__version__ import __version__
-except ImportError:
-    import importlib.metadata
-    __version__ = importlib.metadata.version('bandcrash')
+from . import cdda, encoding, images, util
 
 LOGGER = logging.getLogger(__name__)
 
@@ -40,317 +34,544 @@ def wait_futures(futures):
         task.result()
 
 
-def generate_art_tags(album, track, size, make_tag_func):
-    """ Generate a set of art tags for a track
+class Bandcrash:
+    """ wrapper for the bandcrash conversion process """
 
-    :param dict album: The album's data
-    :param dict track: The track's data
-    :param int size: The maximum rendition size
-    :param make_tag_func: Function to create the tag from the rendition
-    """
-    from mutagen import id3
-    art_tags = []
-    for container, picture_type, desc in (
-        (album, id3.PictureType.COVER_FRONT, 'Front Cover'),
-        (track, id3.PictureType.OTHER, 'Song Cover')
-    ):
-        if 'artwork_path' in container:
-            try:
-                img = images.generate_image(container['artwork_path'], size)
-                art_tags.append(make_tag_func(img, picture_type, desc))
-            except Exception:  # pylint:disable=broad-exception-caught
-                LOGGER.exception(
-                    "Got an error converting image %s", container['artwork_path'])
+    def __init__(self, config):
+        self.config = config
+        self.ffmpeg = encoding.FFmpeg(config.ffmpeg_path)
 
-    return art_tags
-
-
-def encode_mp3(in_path, out_path, idx, album, track, encode_args, cover_art=None):
-    """ Encode a track as mp3
-
-    :param str in_path: Input file path
-    :param str out_path: Output file path
-    :param str idx: Track number
-    :param dict album: Album metadata
-    :param dict track: Track metadata
-    :param str encode_args: Arguments to pass along to FFmpeg
-    :param str cover_art: Artwork rendition size
-
-    :returns: output path
-    """
-    from mutagen import id3
-
-    util.run_encoder(in_path, out_path, encode_args + ['-c:a', 'libmp3lame'])
-
-    art_tags = None
-    if cover_art:
-        def make_apic(img, picture_type, desc):
-            return id3.APIC(id3.Encoding.UTF8, 'image/jpeg',
-                            picture_type, desc,
-                            images.make_blob(img, ext='jpeg'))
-
-        art_tags = generate_art_tags(album, track, cover_art, make_apic)
-        if art_tags:
-            LOGGER.info("%s: Got art tags of size %d", out_path, len(art_tags))
-
-    disc_num = None
-    if 'disc_num' in track:
-        disc_num = str(track['disc_num'])
-        if 'num_discs' in album:
-            disc_num += f'/{album["num_discs"]}'
-
-    tag_mp3(out_path, {
-        id3.TYER: str(album['year']) if 'year' in album else None,
-        id3.TALB: album.get('title'),
-
-        id3.TPE1: track.get('artist', album.get('artist')),
-        id3.TPE2: album.get('artist'),
-        id3.TOPE: track.get('cover_of', album.get('cover_of')),
-
-        id3.TRCK: str(track.get('track_num', idx)),
-        id3.TPOS: disc_num,
-        id3.TIT1: track.get('group'),
-        id3.TIT2: track_tag_title(track),
-
-        id3.TCON: track.get('genre', album.get('genre')),
-        id3.TCOM: track.get('composer', album.get('composer')),
-        id3.USLT: util.strip_markdown(util.text_to_lines(track.get('lyrics'))),
-
-        id3.COMM: track.get('comment'),
-    }, art_tags=art_tags)
-
-
-def tag_mp3(out_path, frames, *, reset: bool = False, art_tags=None):
-    """ Set the id3 tags for an MP3 file """
-    from mutagen import id3
-
-    tags = id3.ID3()
-    if not reset:
-        try:
-            tags = id3.ID3(out_path)
-        except id3.ID3NoHeaderError:
-            pass
-
-    for frame, val in frames.items():
-        if val:
-            LOGGER.debug("%s: Setting %s to %s", out_path, frame.__name__, val)
-            tags.setall(frame.__name__, [
-                        frame(text=smartquote.substitute(val))])
-
-    if art_tags:
-        LOGGER.debug("%s: Adding %d artworks", out_path, len(art_tags))
-        tags.setall('APIC', art_tags)
-
-    tags.add(id3.TENC(text=f"bandcrash {__version__}"))
-
-    tags.save(out_path, v2_version=3)
-    LOGGER.info("Finished writing %s", out_path)
-
-
-def encode_preview_mp3(in_path: str, out_dir: str, filemap, track: dict,
-                       album: dict, encode_args: list, protections):
-    """ encode a preview mp3, which also requires generating a filename from md5,
-        and doesn't need any tags et al
+    def process(self, album, pool, futures):
         """
-    from mutagen import id3
+        Process an album
 
-    if in_path in filemap:
-        # We've already generated a preview for this file, so we can fast-exit
-        LOGGER.info("Already generated %s -> %s", in_path, filemap[in_path])
-        track['preview_mp3'] = filemap[in_path]
-        return
+        :param dict album: :doc:`Album metadata <metadata>`
+        :param concurrent.Futures.Executor pool: The threadpool to submit tasks to
+        :param dict futures: Pending tasks for a particular build phase; should be
+            a :py:class:`collections.defaultdict(list)` or similar
 
-    basename = util.file_md5(in_path)
-    preview_fname = f'{basename}.mp3'
-    filemap[in_path] = preview_fname
+        Each format has the following phases, each one depending on the previous:
 
-    LOGGER.info("Encoding preview %s -> %s", in_path, preview_fname)
+        1. ``encode``: Encodes and tags the output files
+        2. ``build``: Builds any extra files (e.g. the web player)
+        3. ``clean``: Directory cleanup tasks
 
-    track['preview_mp3'] = preview_fname
-    protections.add(preview_fname)
+        And then these two phases are shared across formats but depend on ``clean``
+        (and may run in parallel):
 
-    outfile = os.path.join(out_dir, preview_fname)
+        1. ``butler``: Pushes the build to itch.io via the butler tool
+        2. ``zip``: Builds the local .zip file for manual uploading
 
-    util.run_encoder(in_path, outfile, encode_args + ['-c:a', 'libmp3lame'])
+        When this function exits, the futures dict will be fully-populated with a
+        mapping from each phase to a list of :py:class:`concurrent.futures.Future` for
+        that phase.
 
-    info_url = album.get("album_url", album.get("artist_url"))
-    if info_url:
-        comment = f"Get the full-quality version at {info_url}"
-    else:
-        comment = None
+        You can wait on each phase's list separately, or you can collapse it with e.g.:
 
-    tag_mp3(outfile, {
-        id3.TALB: 'WEB PREVIEW',
+        .. code-block:: python
 
-        id3.TPE1: track.get('artist', album.get('artist', 'preview')),
-        id3.TOPE: track.get('cover_of'),
+            all_futures = list(itertools.chain(*futures.values()))
+            concurrent.futures.wait(all_futures)
 
-        id3.TIT2: f"{track.get('title', '')} [WEB PREVIEW]",
+        """
 
-        id3.COMM: comment
-    }, reset=True)
+        album = self.prepare_metadata(album)
+        actions = self.get_actions(album)
 
+        LOGGER.info("Starting encode with configuration: %s", self.config)
+        LOGGER.info("Configured actions: %s", actions)
 
-def track_tag_title(track) -> str:
-    """ Get the tag title for a track """
-    title = track.get('title', None)
-    return title
+        protections: typing.Dict[str, typing.Set[str]
+                                 ] = collections.defaultdict(set)
 
+        targets = {target for target in ALL_TARGETS if target in actions}
+        for target in targets:
+            os.makedirs(os.path.join(
+                self.config.output_dir, target), exist_ok=True)
 
-def tag_vorbis(tags, idx, album, track):
-    """ Add a vorbis comment section to an ogg/flac file """
-    frames = {
-        'ARTIST': track.get('artist', album.get('artist')),
-        'ALBUM': album.get('title'),
-        'TITLE': track_tag_title(track),
-        'TRACKNUMBER': str(track.get('track_num', idx)),
-        'DISCNUMBER': str(track['disc_num']) if 'disc_num' in track else None,
-        'DISCTOTAL': str(album['num_discs']) if 'num_discs' in album else None,
-        'GENRE': track.get('genre', album.get('genre')),
-        'LYRICS': util.strip_markdown(util.text_to_lines(track.get('lyrics'))),
-        'DESCRIPTION': track.get('comment'),
-        'ENCODER': f'bandcrash {__version__}',
-    }
-    if track.get('cover_of', album.get('cover_of')):
-        # Covers are handled weirdly in Vorbiscomment; see https://dogphilosophy.net/?page_id=66
-        frames.update({
-            'ARTIST': track.get('cover_of', album.get('cover_of')),
-            'PERFORMER': track.get('artist', album.get('artist'))
+        if not targets:
+            LOGGER.warning("I was asked to do nothing, and nothing I shall do")
+
+        # PHASE 1: Encode
+        self.encode_tracks(targets, album, protections, pool, futures)
+        self.distribute_cover_art(targets, album, protections)
+
+        if 'cdda' in targets:
+            futures['cdda'] = cdda.encode(self.config,
+                                          album,
+                                          os.path.join(
+                                              self.config.output_dir, 'cdda'),
+                                          protections['cdda'],
+                                          pool
+                                          )
+
+        if 'preview' in targets:
+            futures['preview'].append(pool.submit(self.make_web_preview,
+                                                  self.config.input_dir,
+                                                  os.path.join(self.config.output_dir,
+                                                               'preview'),
+                                                  album, protections['preview'],
+                                                  [*futures['preview']]))
+
+        # PHASE 2: Clean
+        if 'cleanup' in actions:
+            for target in targets:
+                futures[target].append(pool.submit(
+                    clean_subdir, os.path.join(self.config.output_dir, target),
+                    protections[target], [*futures[target]]))
+
+        # PHASE 3: Distribution
+        if 'butler' in actions:
+            self.do_butler(targets, album, pool, futures)
+
+        if 'zip' in actions:
+            self.do_zip(targets, album, pool, futures)
+
+    def prepare_metadata(self, album):
+        """ Set up album-level metadata """
+        album = copy.deepcopy(album)
+
+        # Resolve album and track artwork
+        if 'artwork' in album:
+            album['artwork_path'] = os.path.join(
+                self.config.input_dir, album['artwork'])
+
+        for track in album['tracks']:
+            if 'artwork' in track:
+                track['artwork_path'] = os.path.join(
+                    self.config.input_dir, track['artwork'])
+
+            if 'lyrics' in track:
+                track['lyrics'] = util.get_multiline_text(
+                    track['lyrics'], self.config.input_dir)
+
+        # apply the track and disc number metadata for multi-disc sets
+        for track, track_num, disc_num in util.enumerate_tracks(album['tracks']):
+            track['track_num'] = track_num
+            if disc_num is not None:
+                track['disc_num'] = disc_num
+                album['num_discs'] = disc_num
+
+        return album
+
+    def get_runtime_config(self, attrname, album, dfl):
+        """ Get the runtime confugration value for a config/album attribute """
+        if getattr(self.config, attrname) is not None:
+            return getattr(self.config, attrname)
+        if album.get(attrname) is not None:
+            return album[attrname]
+        return dfl
+
+    def get_actions(self, album):
+        """ Get the set of actions to perform based on the runtiem configuration """
+        actions = set()
+
+        for action, dfl in (
+            ('preview', True),
+            ('mp3', True),
+            ('ogg', True),
+            ('flac', True),
+            ('zip', False),
+            ('cdda', False),
+            ('butler', bool(album.get('butler_target'))),
+            ('cleanup', True),
+        ):
+            attrname = f'do_{action}'
+            if self.get_runtime_config(attrname, album, dfl):
+                actions.add(action)
+
+        return actions
+
+    def distribute_cover_art(self, targets, album, protections):
+        """ Put the cover.jpg into the appropriate distribution directories """
+        if ('artwork_path' not in album or
+            not self.config.cover_art_size or
+                not self.config.cover_art_filename):
+            return
+
+        cover_image = images.generate_image(
+            album['artwork_path'], self.config.cover_art_size)
+        if (os.path.splitext(self.config.cover_art_filename)[1].casefold() in ('.png', '.webp')
+                and 'A' in cover_image.mode):
+            cover_image = cover_image.convert('RGBA')
+        else:
+            cover_image = cover_image.convert('RGB')
+
+        for target in targets:
+            if target != 'preview':
+                LOGGER.debug("Saving image %s to target %s",
+                             self.config.cover_art_filename, target)
+                cover_image.save(os.path.join(self.config.output_dir,
+                                 target, self.config.cover_art_filename))
+                protections[target].add(self.config.cover_art_filename)
+
+    def do_butler(self, targets, album, pool, futures):
+        """ Schedule butler submissions """
+
+        butler_target = self.get_runtime_config('butler_target', album, '')
+        butler_prefix = self.get_runtime_config('butler_prefix', album, '')
+
+        if not butler_target:
+            LOGGER.debug("butler_target not set")
+            return
+
+        for target in DIST_TARGETS:
+            if target in targets:
+                if target == 'preview':
+                    butler_channel = 'html'
+                else:
+                    butler_channel = target
+                butler_channel = f'{butler_target}/{butler_prefix}{butler_channel}'
+
+                LOGGER.info("Scheduling butler upload to %s:%s for %s",
+                            butler_target, butler_channel, target)
+                futures['butler'].append(pool.submit(
+                    self.submit_butler,
+                    target,
+                    butler_channel,
+                    futures[target]))
+
+    def do_zip(self, targets, album, pool, futures):
+        """ Schedule zipfile creation """
+        filename_parts = [album.get(field)
+                          for field in ('artist', 'title')
+                          if album.get(field)]
+
+        for target in DIST_TARGETS:
+            if target in targets:
+                fname = os.path.join(self.config.output_dir,
+                                     util.slugify_filename(
+                                         ' - '.join([*filename_parts, target])))
+                futures['zip'].append(pool.submit(
+                    self.make_zipfile,
+                    os.path.join(self.config.output_dir, target),
+                    fname,
+                    futures[target])
+                )
+
+    def encode_tracks(self, targets, album, protections, pool, futures):
+        """ run the track encode process """
+        def enqueue(target, encode_func, *args, **kwargs):
+            futures[target].append(pool.submit(
+                encode_func, *args, **kwargs))
+
+        # caches preview input file -> output filename
+        preview_filemap: dict[str, str] = {}
+
+        def out_path(target, fname, ext):
+            basename = f'{fname}.{ext}'
+            protections[target].add(basename)
+            return os.path.join(self.config.output_dir, target, basename)
+
+        for track in album['tracks']:
+            base_filename = f'{track['track_num']:02d} '
+            if 'disc_num' in track:
+                base_filename = f'{track['disc_num']}-{base_filename}'
+
+            if 'artist' in track:
+                base_filename += f"{track['artist']} - "
+            base_filename += track.get('title', '')
+            base_filename = util.slugify_filename(base_filename)
+
+            if track.get('filename'):
+                input_filename = os.path.join(
+                    self.config.input_dir, track['filename'])
+            else:
+                continue
+
+            if 'artwork' in track:
+                track['artwork_path'] = os.path.join(
+                    self.config.input_dir, track['artwork'])
+
+            # these targets use a uniform encoding setup
+            for target, encode_func, encode_args in (
+                ('mp3', self.encode_mp3, self.config.mp3_encoder_args),
+                ('ogg', self.encode_ogg, self.config.ogg_encoder_args),
+                ('flac', self.encode_flac, self.config.flac_encoder_args),
+            ):
+                if target in targets:
+                    enqueue(target,
+                            encode_func,
+                            album, track,
+                            input_filename,
+                            out_path(target, base_filename, target),
+                            encode_args,
+                            cover_art=1500)
+
+            # preview is different because it generates the filename at encode time and has
+            # limited metadata
+            if 'preview' in targets and not track.get('hidden') and track.get('preview', True):
+                enqueue('preview',
+                        self.encode_preview,
+                        album, track,
+                        input_filename,
+                        os.path.join(self.config.output_dir, 'preview'),
+                        self.config.preview_encoder_args,
+                        preview_filemap,
+                        protections['preview'])
+
+    def encode_mp3(self, album, track, in_path, out_path, encode_args, cover_art):
+        """ Encode a track as mp3
+
+        :param dict album: Album metadata
+        :param dict track: Track metadata
+        :param str in_path: Input file path
+        :param str out_path: Output file path
+        :param str encode_args: Arguments to pass along to FFmpeg
+        :param str cover_art: Artwork rendition size
+
+        :returns: output path
+        """
+        from mutagen import id3
+
+        self.ffmpeg.convert(in_path, out_path, encode_args)
+
+        art_tags = None
+        if cover_art:
+            def make_apic(img, picture_type, desc):
+                return id3.APIC(id3.Encoding.UTF8, 'image/jpeg',
+                                picture_type, desc,
+                                images.make_blob(img, ext='jpeg'))
+
+            art_tags = images.generate_art_tags(
+                album, track, cover_art, make_apic)
+            if art_tags:
+                LOGGER.info("%s: Got art tags of size %d",
+                            out_path, len(art_tags))
+
+        encoding.tag_mp3(out_path, {
+            id3.TYER: str(album['year']) if 'year' in album else None,
+            id3.TALB: album.get('title'),
+
+            id3.TPE1: track.get('artist', album.get('artist')),
+            id3.TPE2: album.get('artist'),
+            id3.TOPE: track.get('cover_of', album.get('cover_of')),
+
+            id3.TRCK: str(track['track_num']),
+            id3.TPOS: f"{track['disc_num']/album['num_discs']}" if 'disc_num' in track else None,
+            id3.TIT1: track.get('group'),
+            id3.TIT2: track.get('title'),
+
+            id3.TCON: track.get('genre', album.get('genre')),
+            id3.TCOM: track.get('composer', album.get('composer')),
+            id3.USLT: util.strip_markdown(track.get('lyrics')),
+
+            id3.COMM: track.get('comment'),
+        }, art_tags=art_tags)
+
+    def encode_ogg(self, album, track, in_path, out_path, encode_args, cover_art):
+        """ Encode a track as ogg vorbis """
+        from mutagen import oggvorbis
+
+        self.ffmpeg.convert(in_path, out_path, encode_args)
+
+        tags = oggvorbis.OggVorbis(out_path)
+        encoding.tag_vorbis(tags, album, track)
+
+        if cover_art:
+            def make_ogg_picture(img, picture_type, desc):
+                picture_data = encoding.make_flac_picture(
+                    img, picture_type, desc).write()
+                return base64.b64encode(picture_data).decode('ascii')
+
+            tags['metadata_block_picture'] = images.generate_art_tags(
+                album, track, cover_art, make_ogg_picture)
+
+        tags.save()
+
+        LOGGER.info("Finished writing %s", out_path)
+
+    def encode_flac(self, album, track, in_path, out_path, encode_args, cover_art):
+        """ Encode a track as ogg vorbis """
+        from mutagen import flac
+
+        self.ffmpeg.convert(in_path, out_path, encode_args)
+
+        tags = flac.FLAC(out_path)
+        encoding.tag_vorbis(tags.tags, album, track)
+
+        tags.clear_pictures()
+
+        if cover_art:
+            for picture in images.generate_art_tags(album, track, cover_art,
+                                                    encoding.make_flac_picture):
+                tags.add_picture(picture)
+            LOGGER.debug("%s pictures=%s", out_path, tags.pictures)
+
+        tags.save(deleteid3=True)
+
+        tags = flac.FLAC(out_path)
+        LOGGER.debug("reload %s pictures=%s", out_path, tags.pictures)
+
+        LOGGER.info("Finished writing %s", out_path)
+
+    def encode_preview(self, album, track, in_path, out_dir, encode_args, filemap, protections):
+        """ encode a preview mp3, which also requires generating a filename from md5,
+            and doesn't need any tags et al
+            """
+        from mutagen import id3
+
+        if in_path in filemap:
+            # We've already generated a preview for this file, so we can fast-exit
+            LOGGER.info("Already generated %s -> %s",
+                        in_path, filemap[in_path])
+            track['preview_mp3'] = filemap[in_path]
+            return
+
+        basename = util.file_md5(in_path)
+        preview_fname = f'{basename}.mp3'
+        filemap[in_path] = preview_fname
+
+        LOGGER.info("Encoding preview %s -> %s", in_path, preview_fname)
+
+        track['preview_mp3'] = preview_fname
+        protections.add(preview_fname)
+
+        outfile = os.path.join(out_dir, preview_fname)
+
+        self.ffmpeg.convert(
+            in_path, outfile, encode_args + ['-c:a', 'libmp3lame'])
+
+        info_url = album.get("album_url", album.get("artist_url"))
+        if info_url:
+            comment = f"Get the full-quality version at {info_url}"
+        else:
+            comment = None
+
+        encoding.tag_mp3(outfile, {
+            id3.TALB: 'WEB PREVIEW',
+
+            id3.TPE1: track.get('artist', album.get('artist', 'preview')),
+            id3.TOPE: track.get('cover_of'),
+
+            id3.TIT2: f"{track.get('title', '')} [WEB PREVIEW]",
+
+            id3.COMM: comment
         })
 
-    for frame, val in frames.items():
-        if val:
-            tags[frame] = smartquote.substitute(val)
+    def make_web_preview(self, input_dir, output_dir, album, protections, futures):
+        """ Generate the embedded preview player """
+        LOGGER.info("Preview: Waiting for %s (%d tasks)",
+                    output_dir, len(futures))
+        wait_futures(futures)
+        LOGGER.info("Preview: Building player in %s", output_dir)
 
+        from .players import camptown
+        player = camptown.Player(art_size=200, fullsize_art_size=1600)
 
-def make_flac_picture(img, picture_type, desc):
-    """ Given an image tag spec, generate a FLAC Picture element """
-    from mutagen import flac
+        # lazy way to make camptown metadata (which is largely based on bandcrash metadata)
+        album = copy.deepcopy(album)
 
-    pic = flac.Picture()
-    pic.type = picture_type
-    pic.desc = desc
-    pic.width = img.width
-    pic.height = img.height
-    pic.mime = "image/jpeg"
-    pic.data = images.make_blob(img, ext='jpeg')
+        # filter out all hidden tracks
+        album['tracks'] = [track for track in album['tracks']
+                           if not track.get('hidden')]
 
-    return pic
+        @functools.lru_cache()
+        def gen_art_preview(in_path: str) -> typing.Dict[str, typing.Union[str, int]]:
+            """ Generate web preview art for the given file
 
+            :param str in_path: Input path of the source file
+            :param str out_dir: Output directory
 
-def encode_ogg(in_path, out_path, idx, album, track, encode_args, cover_art):
-    """ Encode a track as ogg vorbis """
-    from mutagen import oggvorbis
+            :returns: tuple of the 1x and 2x renditions of the artwork
+            """
+            LOGGER.debug("generating preview art for %s", in_path)
+            renditions = [(spec, *images.generate_rendition(in_path, output_dir, size))
+                          for spec, size in player.art_rendition_sizes]
 
-    util.run_encoder(in_path, out_path, encode_args)
+            _, _, width, height = renditions[0]
+            return {
+                "width": width,
+                "height": height,
 
-    tags = oggvorbis.OggVorbis(out_path)
-    tag_vorbis(tags, idx, album, track)
+                **{size: path for size, path, _, _ in renditions}
+            }
 
-    if cover_art:
-        def make_ogg_picture(img, picture_type, desc):
-            picture_data = make_flac_picture(img, picture_type, desc).write()
-            return base64.b64encode(picture_data).decode('ascii')
+        def extract_protections(art_spec):
+            """ given an artwork spec, extract the file protections """
+            return set(art_spec[size] for size, _ in player.art_rendition_sizes)
 
-        tags['metadata_block_picture'] = generate_art_tags(
-            album, track, cover_art, make_ogg_picture)
-
-    tags.save()
-
-    LOGGER.info("Finished writing %s", out_path)
-
-
-def encode_flac(in_path, out_path, idx, album, track, encode_args, cover_art):
-    """ Encode a track as ogg vorbis """
-    from mutagen import flac
-
-    util.run_encoder(in_path, out_path, encode_args)
-
-    tags = flac.FLAC(out_path)
-    tag_vorbis(tags.tags, idx, album, track)
-
-    tags.clear_pictures()
-
-    if cover_art:
-        for picture in generate_art_tags(album, track, cover_art, make_flac_picture):
-            tags.add_picture(picture)
-        LOGGER.debug("%s pictures=%s", out_path, tags.pictures)
-
-    tags.save(deleteid3=True)
-
-    tags = flac.FLAC(out_path)
-    LOGGER.debug("reload %s pictures=%s", out_path, tags.pictures)
-
-    LOGGER.info("Finished writing %s", out_path)
-
-
-def make_web_preview(input_dir, output_dir, album, protections, futures):
-    """ Generate the embedded preview player """
-    LOGGER.info("Preview: Waiting for %s (%d tasks)", output_dir, len(futures))
-    wait_futures(futures)
-    LOGGER.info("Preview: Building player in %s", output_dir)
-
-    from .players import camptown
-    player = camptown.Player(art_size=200, fullsize_art_size=1600)
-
-    # filter out all hidden tracks
-    album = copy.deepcopy(album)
-    album['tracks'] = [track for track in album['tracks']
-                       if not track.get('hidden')]
-
-    @functools.lru_cache()
-    def gen_art_preview(in_path: str) -> typing.Dict[str, typing.Union[str, int]]:
-        """ Generate web preview art for the given file
-
-        :param str in_path: Input path of the source file
-        :param str out_dir: Output directory
-
-        :returns: tuple of the 1x and 2x renditions of the artwork
-        """
-        LOGGER.debug("generating preview art for %s", in_path)
-        renditions = [(spec, *images.generate_rendition(in_path, output_dir, size))
-                      for spec, size in player.art_rendition_sizes]
-
-        _, _, width, height = renditions[0]
-        return {
-            "width": width,
-            "height": height,
-
-            **{size: path for size, path, _, _ in renditions}
-        }
-
-    def extract_protections(art_spec):
-        """ given an artwork spec, extract the file protections """
-        return set(art_spec[size] for size, _ in player.art_rendition_sizes)
-
-    if 'artwork' in album:
-        LOGGER.debug("album art")
-        album['artwork_preview'] = gen_art_preview(
-            os.path.join(input_dir, album['artwork']))
-        protections |= extract_protections(album['artwork_preview'])
-        LOGGER.debug("added preview protections %s", album['artwork_preview'])
-
-    for track in album['tracks']:
-        if track.get('filename'):
-            input_filename = os.path.join(input_dir, track['filename'])
-
-            duration = util.get_audio_duration(input_filename)
-            track['duration'] = duration
-            track['duration_timestamp'] = seconds_to_timestamp(duration)
-            track['duration_datetime'] = seconds_to_datetime(duration)
-
-        if 'artwork' in track:
-            track['artwork_preview'] = gen_art_preview(
-                os.path.join(input_dir, track['artwork']))
-            protections |= extract_protections(track['artwork_preview'])
+        if 'artwork' in album:
+            LOGGER.debug("album art")
+            album['artwork_preview'] = gen_art_preview(
+                os.path.join(input_dir, album['artwork']))
+            protections |= extract_protections(album['artwork_preview'])
             LOGGER.debug("added preview protections %s",
-                         track['artwork_preview'])
+                         album['artwork_preview'])
 
-    player.convert(input_dir, output_dir, album,
-                   protections, version=__version__)
+        for track in album['tracks']:
+            if track.get('filename'):
+                input_filename = os.path.join(input_dir, track['filename'])
 
-    LOGGER.info("Preview: Finished generating web preview at %s; protections=%s",
-                output_dir, protections)
+                duration = self.ffmpeg.get_duration(input_filename)
+                track['duration'] = duration
+                track['duration_timestamp'] = util.seconds_to_timestamp(
+                    duration)
+                track['duration_datetime'] = util.seconds_to_datetime(duration)
+
+            if 'artwork' in track:
+                track['artwork_preview'] = gen_art_preview(
+                    os.path.join(input_dir, track['artwork']))
+                protections |= extract_protections(track['artwork_preview'])
+                LOGGER.debug("added preview protections %s",
+                             track['artwork_preview'])
+
+        player.convert(input_dir, output_dir, album,
+                       protections, version=util.get_version())
+
+        LOGGER.info("Preview: Finished generating web preview at %s; protections=%s",
+                    output_dir, protections)
+
+    @functools.cached_property
+    def butler_args(self):
+        """ Get the runtime butler options """
+        for item in self.config.butler_args:
+            if item.startswith("--userversion"):
+                return self.config.butler_args
+
+        # no userversion was specified, so add one
+        timestamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+        return self.config.butler_args + [f'--userversion={timestamp}']
+
+    def submit_butler(self, target, channel, futures):
+        """ Submit the directory to itch.io via butler """
+
+        output_dir = os.path.join(self.config.output_dir, target)
+
+        LOGGER.info("Butler: Waiting for %s (%d tasks)",
+                    output_dir, len(futures))
+        wait_futures(futures)
+
+        LOGGER.info("Butler: pushing '%s' to channel '%s'",
+                    output_dir, channel)
+        try:
+            result = subprocess.run([self.config.butler_path, 'push',
+                                     *self.butler_args,
+                                     output_dir, channel],
+                                    stdin=subprocess.DEVNULL,
+                                    capture_output=True,
+                                    check=True,
+                                    creationflags=getattr(
+                subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+
+            LOGGER.info("butler completed successfully: %s",
+                        result.stdout.decode())
+        except subprocess.CalledProcessError as err:
+            if 'Please set BUTLER_API_KEY' in err.output.decode():
+                raise RuntimeError("Butler login needed") from err
+            raise RuntimeError(f'Butler error: {err.output}') from err
+
+    @staticmethod
+    def make_zipfile(input_dir, output_file, futures):
+        """ Make a .zip archive for manual uploading """
+        LOGGER.info("Zipfile: Waiting for %s (%d tasks)",
+                    input_dir, len(futures))
+        wait_futures(futures)
+
+        LOGGER.info("Building %s.zip from directory %s",
+                    output_file, input_dir)
+        shutil.make_archive(output_file, 'zip', input_dir)
 
 
 def clean_subdir(path: str, allowed: typing.Set[str], futures):
@@ -369,326 +590,7 @@ def clean_subdir(path: str, allowed: typing.Set[str], futures):
                 os.remove(file)
 
 
-def submit_butler(config, target, futures):
-    """ Submit the directory to itch.io via butler """
-
-    output_dir = os.path.join(config.output_dir, target)
-
-    if target == 'preview':
-        chan_target = 'html'
-    else:
-        chan_target = target
-
-    channel = f'{config.butler_target}:{config.butler_prefix}{chan_target}'
-
-    LOGGER.info("Butler: Waiting for %s (%d tasks)", output_dir, len(futures))
-    wait_futures(futures)
-
-    LOGGER.info("Butler: pushing '%s' to channel '%s'", output_dir, channel)
-    try:
-        result = subprocess.run([config.butler_path, 'push', *config.butler_args,
-                                 output_dir, channel],
-                                stdin=subprocess.DEVNULL,
-                                capture_output=True,
-                                check=True,
-                                creationflags=getattr(
-            subprocess, 'CREATE_NO_WINDOW', 0),
-        )
-
-        LOGGER.info("butler completed successfully: %s",
-                    result.stdout.decode())
-    except subprocess.CalledProcessError as err:
-        if 'Please set BUTLER_API_KEY' in err.output.decode():
-            raise RuntimeError("Butler login needed") from err
-        raise RuntimeError(f'Butler error: {err.output}') from err
-
-
-def seconds_to_timestamp(duration):
-    """ Convert a duration (in seconds) to a timestamp like h:mm:ss """
-    minutes, seconds = divmod(round(duration), 60)
-    hours, minutes = divmod(minutes, 60)
-
-    if hours:
-        return f'{hours:.0f}:{minutes:02.0f}:{seconds:02.0f}'
-    return f'{minutes:.0f}:{seconds:02.0f}'
-
-
-def seconds_to_datetime(duration):
-    """ Convert a duration (in seconds) to an HTML5 datetime like 3h 5m 10s """
-    minutes, seconds = divmod(duration, 60)
-    hours, minutes = divmod(minutes, 60)
-
-    if hours:
-        return f'{hours:.0f}h {minutes:.0f}m {seconds:.0f}s'
-    return f'{minutes:.0f}m {seconds:.0f}s'
-
-
-def encode_tracks(config, album, protections, pool, futures):
-    """ run the track encode process """
-
-    def enqueue(target, encode_func, input_filename, *args, **kwargs):
-        if input_filename:
-            futures[target].append(pool.submit(
-                encode_func, input_filename, *args, **kwargs))
-
-    # caches preview input file -> output filename
-    preview_filemap: dict[str, str] = {}
-
-    for idx, track in enumerate(album['tracks'], start=1):
-        track_num = track.get('track_num', idx)
-        base_filename = f'{track_num:02d} '
-        if 'disc_num' in track:
-            base_filename = f'{track['disc_num']}-{base_filename}'
-
-        if 'artist' in track:
-            base_filename += f"{track['artist']} - "
-        base_filename += track.get('title', '')
-        base_filename = util.slugify_filename(base_filename)
-
-        def out_path(fmt, ext=None, fname=None):
-            # pylint:disable=cell-var-from-loop
-            out_file = f'{fname or base_filename}.{ext or fmt}'
-            protections[fmt].add(out_file)
-            return os.path.join(config.output_dir, fmt, out_file)
-
-        if track.get('filename'):
-            input_filename = os.path.join(config.input_dir, track['filename'])
-        else:
-            input_filename = ''
-
-        if 'artwork' in track:
-            track['artwork_path'] = os.path.join(
-                config.input_dir, track['artwork'])
-
-        if 'lyrics' in track and isinstance(track['lyrics'], str):
-            lyricfile = os.path.join(config.input_dir, track['lyrics'])
-            if os.path.isfile(lyricfile):
-                track['lyrics'] = util.read_lines(lyricfile)
-
-        if config.do_mp3:
-            enqueue('mp3',
-                    encode_mp3,
-                    input_filename,
-                    out_path('mp3'),
-                    idx, album, track, config.mp3_encoder_args, cover_art=1500)
-
-        if config.do_ogg:
-            enqueue('ogg',
-                    encode_ogg,
-                    input_filename,
-                    out_path('ogg'),
-                    idx, album, track, config.ogg_encoder_args, cover_art=1500)
-
-        if config.do_flac:
-            enqueue('flac',
-                    encode_flac,
-                    input_filename,
-                    out_path('flac'),
-                    idx, album, track, config.flac_encoder_args, cover_art=1500)
-
-        # only encode a preview track if it's going to be visible to the player
-        if (config.do_preview
-            and input_filename
-            and not track.get('hidden')
-                and track.get('preview', True)):
-            enqueue('preview',
-                    encode_preview_mp3,
-                    input_filename,
-                    # We don't know the filename until encode time
-                    os.path.join(config.output_dir, 'preview'),
-                    preview_filemap,
-                    track, album,
-                    config.preview_encoder_args, protections['preview'])
-
-
-def make_zipfile(input_dir, output_file, futures):
-    """ Make a .zip archive for manual uploading """
-    LOGGER.info("Zipfile: Waiting for %s (%d tasks)",
-                input_dir, len(futures))
-    wait_futures(futures)
-
-    LOGGER.info("Building %s.zip from directory %s", output_file, input_dir)
-    shutil.make_archive(output_file, 'zip', input_dir)
-
-
-def set_butler_options(config):
-    """ If there's no butler --userversion option, generate one from the current timestamp """
-    for item in config.butler_args:
-        if item.startswith("--userversion"):
-            return
-
-    timestamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-    config.butler_args.append(f'--userversion={timestamp}')
-
-
-def prepare_metadata(album):
-    """ Set up album-level metadata """
-    album = copy.deepcopy(album)
-
-    # apply the track and disc number metadata for multi-disc sets
-    for track, track_num, disc_num in util.enumerate_tracks(album['tracks']):
-        track['track_num'] = track_num
-        if disc_num is not None:
-            track['disc_num'] = disc_num
-            album['num_discs'] = disc_num
-
-    return album
-
-
 def process(config, album, pool, futures):
-    """
-    Process the album given the parsed config and the loaded album data
-
-    :param options.Options config: Encoder configuration
-    :param dict album: :doc:`Album metadata <metadata>`
-    :param concurrent.Futures.Executor pool: The threadpool to submit tasks to
-    :param dict futures: Pending tasks for a particular build phase; should be
-        a :py:class:`collections.defaultdict(list)` or similar
-
-    Each format has the following phases, each one depending on the previous:
-
-    1. ``encode``: Encodes and tags the output files
-    2. ``build``: Builds any extra files (e.g. the web player)
-    3. ``clean``: Directory cleanup tasks
-
-    And then these two phases are shared across formats but depend on ``clean``
-    (and may run in parallel):
-
-    1. ``butler``: Pushes the build to itch.io via the butler tool
-    2. ``zip``: Builds the local .zip file for manual uploading
-
-    When this function exits, the futures dict will be fully-populated with a
-    mapping from each phase to a list of :py:class:`concurrent.futures.Future` for
-    that phase.
-
-    You can wait on each phase's list separately, or you can collapse it with e.g.:
-
-    .. code-block:: python
-
-        all_futures = list(itertools.chain(*futures.values()))
-        concurrent.futures.wait(all_futures)
-
-    """
-    # pylint:disable=too-many-branches,too-many-statements
-
-    album = prepare_metadata(album)
-
-    # Coerce album configuration to app configuration if it hasn't been specified
-    LOGGER.debug("config = %s", config)
-    for attrname, default in (
-        ('do_preview', True),
-        ('do_mp3', True),
-        ('do_ogg', True),
-        ('do_flac', True),
-        ('do_zip', True),
-        ('do_cdda', False),
-        ('do_butler', bool(album.get('butler_target'))),
-        ('do_cleanup', True),
-        ('butler_target', ''),
-        ('butler_prefix', '')
-    ):
-        LOGGER.debug("config.%s = %s", attrname, getattr(config, attrname))
-        if getattr(config, attrname) is None:
-            setattr(config, attrname, album.get(attrname, default))
-            LOGGER.debug("config.%s unset, using album value %s",
-                         attrname, getattr(config, attrname))
-
-    LOGGER.info("Starting encode with configuration: %s", config)
-
-    formats = set()
-    for target in ALL_TARGETS:
-        attrname = f'do_{target}'
-        if getattr(config, attrname) is None:
-            LOGGER.debug(
-                "config.%s is None, falling back to album spec", attrname)
-            setattr(config, attrname, album.get(attrname, True))
-
-        if getattr(config, attrname):
-            LOGGER.info("Building %s", target)
-            formats.add(target)
-            os.makedirs(os.path.join(
-                config.output_dir, target), exist_ok=True)
-
-    if config.do_butler and not (config.butler_path and shutil.which(config.butler_path)):
-        LOGGER.warning("Couldn't find tool 'butler'; disabling upload")
-        config.do_butler = False
-
-    if not formats and not config.do_cdda:
-        raise RuntimeError("No targets specified and nothing to do")
-
-    protections: typing.Dict[str, typing.Set[str]
-                             ] = collections.defaultdict(set)
-
-    cover_image: typing.Optional[PIL.Image.Image] = None
-    if 'artwork' in album:
-        album['artwork_path'] = os.path.join(
-            config.input_dir, album['artwork'])
-
-        if config.cover_art_size and config.cover_art_filename:
-            cover_image = images.generate_image(os.path.join(
-                config.input_dir, album['artwork']), config.cover_art_size)
-            if os.path.splitext(config.cover_art_filename)[1].casefold() in ('.png', '.webp'):
-                cover_image = cover_image.convert('RGBA')
-            else:
-                cover_image = cover_image.convert('RGB')
-
-    if config.do_butler:
-        set_butler_options(config)
-
-    # PHASE 1: Encode
-
-    encode_tracks(config, album, protections, pool, futures)
-
-    if config.do_cdda:
-        futures['cdda'] = cdda.encode(album,
-                                      config.input_dir,
-                                      os.path.join(config.output_dir, 'cdda'),
-                                      protections['cdda'],
-                                      pool
-                                      )
-
-    if config.do_preview:
-        futures['preview'].append(pool.submit(make_web_preview,
-                                              config.input_dir,
-                                              os.path.join(config.output_dir,
-                                                           'preview'),
-                                              album, protections['preview'],
-                                              [*futures['preview']]))
-
-    if cover_image:
-        for target in (t for t in DIST_TARGETS if t in formats and t != 'preview'):
-            LOGGER.debug("Saving image %s to target %s",
-                         config.cover_art_filename, target)
-            cover_image.save(os.path.join(config.output_dir,
-                             target, config.cover_art_filename))
-            protections[target].add(config.cover_art_filename)
-
-    # PHASE 2: Clean
-    if config.do_cleanup:
-        for target in formats:
-            futures[target].append(pool.submit(
-                clean_subdir, os.path.join(config.output_dir, target),
-                protections[target], [*futures[target]]))
-
-    # PHASE 3: Distribution
-    for target in (t for t in DIST_TARGETS if t in formats):
-        if config.do_butler and config.butler_target:
-            futures['butler'].append(pool.submit(
-                submit_butler,
-                config,
-                target,
-                futures[target]))
-
-        if config.do_zip:
-            filename_parts = [album.get(field)
-                              for field in ('artist', 'title')
-                              if album.get(field)]
-            fname = os.path.join(config.output_dir,
-                                 util.slugify_filename(
-                                     ' - '.join([*filename_parts, target])))
-            futures['zip'].append(pool.submit(
-                make_zipfile,
-                os.path.join(config.output_dir, target),
-                fname,
-                futures[target])
-            )
+    """ Simple wrapper around the processing object """
+    bc = Bandcrash(config)
+    return bc.process(album, pool, futures)

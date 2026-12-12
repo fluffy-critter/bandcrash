@@ -8,12 +8,7 @@ import re
 import struct
 import typing
 
-from . import util
-
-try:
-    from .__version__ import __version__
-except ImportError:
-    __version__ = '(unknown)'  # ty:ignore[invalid-assignment]
+from . import encoding, util
 
 LOGGER = logging.getLogger(__name__)
 
@@ -59,9 +54,10 @@ class CDWriter:
     """ class for building the .bin and .cue file """
     # pylint:disable=too-many-instance-attributes
 
-    def __init__(self, input_dir, output_dir, subdir, album, protections,
+    def __init__(self, ffmpeg: encoding.FFmpeg, input_dir, output_dir, subdir, album, protections,
                  title: typing.Optional[str] = None, fname='album.bin'):
         # pylint:disable=too-many-positional-arguments,too-many-arguments
+        self.ffmpeg = ffmpeg
         self.input_dir = input_dir
         self.output_dir = output_dir
         self.subdir = subdir
@@ -104,8 +100,8 @@ class CDWriter:
                 self.output_dir, self.protect_name(f'track-{idx}.tmp.pcm'))
             LOGGER.debug("Converting %s to %s as raw", infile, target)
             try:
-                util.run_encoder(infile, target, [
-                                 '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', '44100'])
+                self.ffmpeg.convert(infile, target, [
+                    '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', '44100'])
                 with open(self.bin_path, 'ab') as binfile:
                     with open(target, 'rb') as tempdata:
                         size = 0
@@ -151,7 +147,8 @@ class CDWriter:
                 ('CATALOG', self.album.get('upc'), False),
                 ('REM GENRE', self.album.get('genre'), True),
                 ('REM DATE', self.album.get('year'), False),
-                ('REM COMMENT', f'Authored by Bandcrash {__version__}', True),
+                ('REM COMMENT',
+                 f'Authored by Bandcrash {util.get_version()}', True),
             ])
 
             writeln(f'FILE "{self.bin_fname}" BINARY')
@@ -264,9 +261,10 @@ def split_discs(tracks):
     return discs
 
 
-def encode(album, input_dir, output_dir, protections, pool):
+def encode(config, album, output_dir, protections, pool):
     """ Run the bincue output process """
     # pylint:disable=too-many-locals
+    ffmpeg = encoding.FFmpeg(config.ffmpeg_path)
     discs = split_discs(album['tracks'])
     futures: list[concurrent.futures.Future] = []
 
@@ -294,7 +292,7 @@ def encode(album, input_dir, output_dir, protections, pool):
         else:
             subdir = None
 
-        processor = CDWriter(input_dir, output_dir, subdir,
+        processor = CDWriter(ffmpeg, config.input_dir, output_dir, subdir,
                              album, protections, title=title)
 
         for track in tracks:

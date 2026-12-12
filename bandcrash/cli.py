@@ -11,7 +11,7 @@ import os
 import sys
 import typing
 
-from . import __version__, options, process, util
+from . import options, process, util
 
 LOG_LEVELS = [logging.WARNING, logging.INFO, logging.DEBUG]
 LOGGER = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ def parse_args():
     parser.add_argument("-v", "--verbosity", action="count",
                         help="Increase output logging level", default=0)
     parser.add_argument("--version", action="version",
-                        version=f"%(prog)s {__version__}")
+                        version=f"%(prog)s {util.get_version()}")
 
     parser.add_argument('--num-threads', '-t', type=int,
                         dest='num_threads',
@@ -44,6 +44,9 @@ def parse_args():
 
     parser.add_argument('--init', dest='init_json', action='store_true',
                         help="Populate the JSON file automatically")
+
+    parser.add_argument('--ffmpeg-path', dest='ffmpeg_path', type=str,
+                        help="Set a specific path to the FFmpeg binary")
 
     for target, description, add_args in (
         ('preview', 'Build web player', True),
@@ -109,8 +112,8 @@ def get_config(args) -> options.Options:
     config = options.Options()
 
     for field in dataclasses.fields(config):
-        LOGGER.debug("config %s", field.name)
         value = getattr(args, field.name, None)
+        LOGGER.debug("config %s (%s)", field.name, value)
         if value is not None:
             if field.type == list[str]:
                 LOGGER.debug("Setting config list %s to %s", field.name, value)
@@ -131,6 +134,7 @@ def main():
         args.verbosity, len(LOG_LEVELS) - 1)],
         format='%(message)s')
 
+    LOGGER.debug("args %s", args)
     config = get_config(args)
 
     if os.path.isdir(args.input):
