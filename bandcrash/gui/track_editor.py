@@ -215,7 +215,7 @@ class TrackListEditor(QSplitter):
     class TrackItem(QListWidgetItem):
         """ an item in the track listing """
 
-        def __init__(self, track: datatypes.TrackData, track_num:tuple=(None,None)):
+        def __init__(self, track: datatypes.TrackData, track_num: tuple = (None, None)):
             super().__init__()
             self.track_number = track_num
             self.track_data = track
@@ -377,7 +377,7 @@ class TrackListEditor(QSplitter):
                 item.reset((disc_num, track_num), track)
             else:
                 self.track_listing.addItem(
-                    TrackListEditor.TrackItem(track, (disc_num,track_num)))
+                    TrackListEditor.TrackItem(track, (disc_num, track_num)))
 
         while self.track_listing.count() > len(data):
             self.track_listing.takeItem(self.track_listing.count() - 1)
