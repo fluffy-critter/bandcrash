@@ -7,12 +7,13 @@ import os.path
 import typing
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea,
                                QButtonGroup, QCheckBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit,
-                               QPushButton, QRadioButton, QScrollArea,
-                               QSizePolicy, QSplitter, QVBoxLayout)
+                               QRadioButton, QScrollArea, QSizePolicy,
+                               QSplitter, QToolButton, QVBoxLayout)
 
 from .. import util
 from . import datatypes, file_utils
@@ -325,16 +326,31 @@ class TrackListEditor(QSplitter):
                                                  record_undo=parent.record_undo))
         left_panel.addWidget(self.track_listing)
 
-        self.button_add = QPushButton("+")
+        self.button_add = QToolButton()
+        self.button_add.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.DocumentNew))
         self.button_add.clicked.connect(self.add_track_button)
-        self.button_add_empty = QPushButton("E")
+        self.button_add.setToolTip('Add audio files')
+
+        self.button_add_empty = QToolButton()
+        self.button_add_empty.setIcon(
+            QIcon.fromTheme(QIcon.ThemeIcon.MailMessageNew))
         self.button_add_empty.clicked.connect(self.add_empty_button)
-        self.button_delete = QPushButton("-")
+        self.button_add_empty.setToolTip('Add empty track')
+
+        self.button_delete = QToolButton()
+        self.button_delete.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.EditDelete))
         self.button_delete.clicked.connect(self.delete_track)
-        self.button_move_up = QPushButton("^")
+        self.button_delete.setToolTip('Remove selected track')
+
+        self.button_move_up = QToolButton()
+        self.button_move_up.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.GoUp))
         self.button_move_up.clicked.connect(self.move_up)
-        self.button_move_down = QPushButton("v")
+        self.button_move_up.setToolTip('Move track up')
+
+        self.button_move_down = QToolButton()
+        self.button_move_down.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.GoDown))
         self.button_move_down.clicked.connect(self.move_down)
+        self.button_move_down.setToolTip('Move track down')
 
         buttons = QHBoxLayout(self)
         buttons.setSpacing(0)
