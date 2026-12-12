@@ -1,11 +1,11 @@
 """Encoder options"""
 
 import dataclasses
+import functools
 import os
 import shutil
 import subprocess
 import typing
-import functools
 
 import pyffmpeg
 
@@ -18,6 +18,7 @@ def default_path(tool):
 
     return get
 
+
 @functools.lru_cache()
 def default_ffmpeg():
     """ Get the path to the default ffmpeg """
@@ -25,7 +26,8 @@ def default_ffmpeg():
     # see if there's an ffmpeg on the path
     ffmpeg = shutil.which('ffmpeg')
     if ffmpeg:
-        # need to see if it supports vorbis (otherwise things will break badly)
+        # We need to see if it supports vorbis (otherwise things will break badly).
+        # Unfortunately homebrew's default ffmpeg does not.
         output = subprocess.run([ffmpeg, '-version'], check=False, capture_output=True,
                                 creationflags=getattr(
             subprocess, 'CREATE_NO_WINDOW', 0),
