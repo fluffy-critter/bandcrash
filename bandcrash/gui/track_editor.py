@@ -215,15 +215,15 @@ class TrackListEditor(QSplitter):
     class TrackItem(QListWidgetItem):
         """ an item in the track listing """
 
-        def __init__(self, track_num: tuple, track: datatypes.TrackData):
+        def __init__(self, track: datatypes.TrackData, track_num:tuple=(None,None)):
             super().__init__()
             self.track_number = track_num
             self.track_data = track
             self.update_name()
 
-        def set_track_num(self, disc_num:int, track_num:int):
+        def set_track_num(self, disc_num: int, track_num: int):
             """ Update the track number for this one """
-            self.track_number = (disc_num,track_num)
+            self.track_number = (disc_num, track_num)
             self.update_name()
 
         def reset(self, track_num: tuple, data: datatypes.TrackData):
@@ -374,10 +374,10 @@ class TrackListEditor(QSplitter):
             item = typing.cast(TrackListEditor.TrackItem,
                                self.track_listing.item(idx))
             if item:
-                item.reset((disc_num,track_num), track)
+                item.reset((disc_num, track_num), track)
             else:
                 self.track_listing.addItem(
-                    TrackListEditor.TrackItem((disc_num,track_num), track))
+                    TrackListEditor.TrackItem(track, (disc_num,track_num)))
 
         while self.track_listing.count() > len(data):
             self.track_listing.takeItem(self.track_listing.count() - 1)
@@ -402,12 +402,10 @@ class TrackListEditor(QSplitter):
             LOGGER.debug("  -- append %s", item.display_name)
             self.data.append(item.track_data)
 
-        for row, (track, track_num, disc_num) in enumerate(util.enumerate_tracks(self.data)):
+        for row, (_, track_num, disc_num) in enumerate(util.enumerate_tracks(self.data)):
             item = typing.cast(TrackListEditor.TrackItem,
                                self.track_listing.item(row))
-            item.set_track_num(disc_num,track_num)
-
-
+            item.set_track_num(disc_num, track_num)
 
     def set_item(self, row):
         """ Signal handler for row change """
@@ -449,7 +447,7 @@ class TrackListEditor(QSplitter):
         self.album_editor.record_undo()
         track: typing.Dict[str, typing.Any] = {}
         self.track_listing.addItem(
-            TrackListEditor.TrackItem((None,len(self.data)), track))
+            TrackListEditor.TrackItem(track))
         self.data.append(track)
         self.apply()
 
@@ -471,7 +469,7 @@ class TrackListEditor(QSplitter):
             _, title = util.guess_track_title(filename)
             track = {'filename': filename, 'title': title}
             self.track_listing.addItem(
-                TrackListEditor.TrackItem((None,len(self.data)), track))
+                TrackListEditor.TrackItem(track))
             self.data.append(track)
         self.apply()
 
