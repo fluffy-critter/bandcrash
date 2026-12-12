@@ -449,7 +449,7 @@ class TrackListEditor(QSplitter):
         self.album_editor.record_undo()
         track: typing.Dict[str, typing.Any] = {}
         self.track_listing.addItem(
-            TrackListEditor.TrackItem(len(self.data), track))
+            TrackListEditor.TrackItem((None,len(self.data)), track))
         self.data.append(track)
         self.apply()
 
@@ -471,7 +471,7 @@ class TrackListEditor(QSplitter):
             _, title = util.guess_track_title(filename)
             track = {'filename': filename, 'title': title}
             self.track_listing.addItem(
-                TrackListEditor.TrackItem(len(self.data), track))
+                TrackListEditor.TrackItem((None,len(self.data)), track))
             self.data.append(track)
         self.apply()
 
