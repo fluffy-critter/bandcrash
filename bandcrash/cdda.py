@@ -6,6 +6,7 @@ import os
 import os.path
 import re
 import struct
+import typing
 
 from . import util
 
@@ -58,25 +59,34 @@ class CDWriter:
     """ class for building the .bin and .cue file """
     # pylint:disable=too-many-instance-attributes
 
-    def __init__(self, input_dir, output_dir, album, protections, fname='album.bin'):
+    def __init__(self, input_dir, output_dir, subdir, album, protections,
+                 title: typing.Optional[str] = None, fname='album.bin'):
         # pylint:disable=too-many-positional-arguments,too-many-arguments
         self.input_dir = input_dir
         self.output_dir = output_dir
+        self.subdir = subdir
         self.album = album
         self.protections = protections
+        self.title = title if title is not None else album.get('title', None)
 
         # array of (track_dict, offset, duration)
-        self.tracks = []
+        self.tracks: list[tuple[dict, int, int]] = []
 
         self.timecode = 0   # current timecode, in samples
 
-        self.protections.add(fname)
-        self.bin_fname = fname
-        self.bin_path = os.path.join(self.output_dir, fname)
+        self.bin_fname = self.protect_name(fname)
+        self.bin_path = os.path.join(self.output_dir, self.bin_fname)
+        protections.add(self.bin_fname)
 
         # create the empty binfile
         with open(self.bin_path, 'wb') as _:
             pass
+
+    def protect_name(self, fname):
+        """ protect a file in the subdirectory """
+        if self.subdir:
+            return os.path.join(self.subdir, fname)
+        return fname
 
     def add_track(self, track):
         """ Add a track to the bin and cue """
@@ -90,7 +100,8 @@ class CDWriter:
 
         if track.get('filename'):
             infile = os.path.join(self.input_dir, track['filename'])
-            target = os.path.join(self.output_dir, f'track-{idx}.tmp.pcm')
+            target = os.path.join(
+                self.output_dir, self.protect_name(f'track-{idx}.tmp.pcm'))
             LOGGER.debug("Converting %s to %s as raw", infile, target)
             try:
                 util.run_encoder(infile, target, [
@@ -121,7 +132,7 @@ class CDWriter:
         """ write the text cuefile """
         LOGGER.info("Writing text-format cue file to %s", fname)
 
-        with open(os.path.join(self.output_dir, fname), 'w',
+        with open(os.path.join(self.output_dir, self.protect_name(fname)), 'w',
                   encoding='iso-8859-1', errors='replace', newline='\r\n') as cue:
             def writeln(line):
                 print(line, file=cue)
@@ -136,7 +147,7 @@ class CDWriter:
             write_props([
                 ('PERFORMER', self.album.get('artist'), True),
                 ('SONGWRITER', self.album.get('composer'), True),
-                ('TITLE', self.album.get('title'), True),
+                ('TITLE', self.title, True),
                 ('CATALOG', self.album.get('upc'), False),
                 ('REM GENRE', self.album.get('genre'), True),
                 ('REM DATE', self.album.get('year'), False),
@@ -163,7 +174,7 @@ class CDWriter:
 
             writeln(f"REM LEAD-OUT {format_time(self.timecode)}")
 
-        self.protections.add(fname)
+        self.protections.add(self.protect_name(fname))
 
     def write_kunaki_cue(self, fname='kunaki.cue'):
         """ write the kunaki-format cuefile """
@@ -195,7 +206,7 @@ class CDWriter:
 
         pregap = 2*SAMPLES_PER_SECOND
 
-        with open(os.path.join(self.output_dir, fname), 'wb') as cue:
+        with open(os.path.join(self.output_dir, self.protect_name(fname)), 'wb') as cue:
             def write_item(adr, track, index, xx, timecode):
                 mm, ss, ff = parse_time(timecode)
                 cue.write(struct.pack('B'*8,
@@ -215,13 +226,14 @@ class CDWriter:
             # EOF marker
             cue.write(struct.pack('B', 3))
 
-        self.protections.add(fname)
+        self.protections.add(self.protect_name(fname))
 
     def write_tsv(self, fname='tracklist.tsv'):
         """ Write out an easily-parsed track listing file """
         LOGGER.info("Writing TSV file to %s", fname)
 
-        with open(os.path.join(self.output_dir, fname), 'w', encoding='utf-8') as tsv:
+        with open(os.path.join(self.output_dir,
+                               self.protect_name(fname)), 'w', encoding='utf-8') as tsv:
             print('Index\tTitle\tDuration\tStart Time\tPerformer\tComposer', file=tsv)
 
             def get_prop(track, key):
@@ -237,12 +249,25 @@ class CDWriter:
                     get_prop(track, 'composer')
                 ]), file=tsv)
 
-        self.protections.add(fname)
+        self.protections.add(self.protect_name(fname))
+
+
+def split_discs(tracks):
+    """ Convert a span of tracks into an array of discs """
+    cur_disc: list[dict] = []
+    discs: list[list[dict]] = []
+    for track in tracks:
+        if track.get('new_disc') or not cur_disc:
+            cur_disc = []
+            discs.append(cur_disc)
+        cur_disc.append(track)
+    return discs
 
 
 def encode(album, input_dir, output_dir, protections, pool):
     """ Run the bincue output process """
-    processor = CDWriter(input_dir, output_dir, album, protections)
+    # pylint:disable=too-many-locals
+    discs = split_discs(album['tracks'])
     futures: list[concurrent.futures.Future] = []
 
     def task(wait_for, func, *args):
@@ -255,17 +280,33 @@ def encode(album, input_dir, output_dir, protections, pool):
         futures.append(future)
         return future
 
-    last_step = None
+    for num, tracks in enumerate(discs, start=1):
+        LOGGER.info("Disc %d", num)
+        last_step = None
 
-    for track in album['tracks']:
-        last_step = submit(last_step, processor.add_track, track)
+        title = album.get('title', '')
+        if len(discs) > 1:
+            title = f'{title} (Disc {num})'
+            subdir = f'disc{num:03}'
+            protections.add(subdir)
+            os.makedirs(os.path.join(output_dir, subdir), exist_ok=True)
+            LOGGER.info("Title: %s Output: %s", title, output_dir)
+        else:
+            subdir = None
 
-    last_step = submit(last_step, processor.commit)
+        processor = CDWriter(input_dir, output_dir, subdir,
+                             album, protections, title=title)
 
-    # these can all run in parallel, so they don't need to update last_step
-    for step in (processor.write_cue,
-                 processor.write_kunaki_cue,
-                 processor.write_tsv):
-        submit(last_step, step)
+        for track in tracks:
+            if track.get('filename'):
+                last_step = submit(last_step, processor.add_track, track)
+
+        last_step = submit(last_step, processor.commit)
+
+        # these can all run in parallel, so they don't need to update last_step
+        for step in (processor.write_cue,
+                     processor.write_kunaki_cue,
+                     processor.write_tsv):
+            submit(last_step, step)
 
     return futures

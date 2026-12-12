@@ -24,6 +24,9 @@ test: setup
 	poetry run bandcrash -vvv tests/album test_output/album --cdda
 	poetry run bandcrash tests/album/test-options.json test_output/test-options --no-butler
 	poetry run bandcrash -vvv --init tests/derived test_output/derived --json derived.json
+	poetry run bandcrash -vvv tests/multidisc-start.bcalbum test_output/multidisc-start --cdda
+	poetry run bandcrash -vvv tests/multidisc.bcalbum test_output/multidisc --cdda
+	poetry run bandcrash -vvv tests/sections.bcalbum test_output/sections --cdda
 	# make sure extraneous files got cleaned up
 	find test_output -name '*extraneous*' | grep . ; [ $$? -ne 0 ]
 

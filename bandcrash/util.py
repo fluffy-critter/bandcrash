@@ -292,3 +292,31 @@ def run_encoder(infile, outfile, args):
             os.remove(outfile)
             raise RuntimeError(
                 f'User aborted while encoding {outfile}') from err
+
+
+def enumerate_tracks(tracks):
+    """ Given a set of tracks, return their track and disc numbers as well """
+    cur_track = 0
+    cur_disc = 0
+    has_discs = False
+
+    # Detect if disc numbers are being assigned anywhere
+    for track in tracks:
+        if track.get('new_disc'):
+            has_discs = True
+            break
+
+    for track in tracks:
+        track_num: typing.Union[int, bool] = False
+        if track.get('new_disc'):
+            cur_disc += 1
+            cur_track = 0
+
+        if track.get('numbered', track.get('filename') or not track.get('heading')):
+            cur_track += 1
+            track_num = cur_track
+            if cur_disc == 0:
+                # We are assigning tracks but didn't get an initial new_disc signal
+                cur_disc = 1
+
+        yield track, track_num, cur_disc if has_discs else None

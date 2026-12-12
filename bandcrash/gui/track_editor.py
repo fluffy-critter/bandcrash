@@ -7,12 +7,13 @@ import os.path
 import typing
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea,
                                QButtonGroup, QCheckBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit,
-                               QPushButton, QRadioButton, QScrollArea,
-                               QSizePolicy, QSplitter, QVBoxLayout)
+                               QRadioButton, QScrollArea, QSizePolicy,
+                               QSplitter, QToolButton, QVBoxLayout)
 
 from .. import util
 from . import datatypes, file_utils
@@ -64,6 +65,18 @@ class TrackEditor(QScrollArea):
         layout.addRow("Audio file", self.filename)
         layout.addRow("Title", self.title)
 
+        track_options = FlowLayout()
+        track_options.setContentsMargins(0, 0, 0, 0)
+
+        self.heading = QCheckBox("Section heading")
+        self.new_disc = QCheckBox("New disc")
+        self.explicit = QCheckBox("Explicit")
+        track_options.addWidget(self.heading)
+        track_options.addWidget(self.new_disc)
+        track_options.addWidget(self.explicit)
+
+        layout.addRow("Track options", track_options)
+
         self.preview = QRadioButton("Preview")
         self.listed = QRadioButton("Listed")
         self.hidden = QRadioButton("Hidden")
@@ -78,10 +91,7 @@ class TrackEditor(QScrollArea):
         player_options.addWidget(self.preview)
         player_options.addWidget(self.listed)
         player_options.addWidget(self.hidden)
-        layout.addRow("Track type", player_options)
-
-        self.explicit = QCheckBox("Explicit")
-        player_options.addWidget(self.explicit)
+        layout.addRow("Player options", player_options)
 
         layout.addRow("Genre", self.genre)
         layout.addRow("Grouping", self.group)
@@ -124,14 +134,19 @@ class TrackEditor(QScrollArea):
         self.preview.setChecked(preview)
         self.listed.setChecked(listed)
 
-        self.explicit.setCheckState(
-            datatypes.to_checkstate(self.data.get('explicit', False)))
+        for key, checkbox in (
+            ('heading', self.heading),
+            ('new_disc', self.new_disc),
+            ('explicit', self.explicit),
+        ):
+            checkbox.setCheckState(
+                datatypes.to_checkstate(self.data.get(key, False)))
 
     def apply(self):
         """ Apply our data to the backing data """
         # pylint:disable=too-many-branches
 
-        if not self.data:
+        if self.data is None:
             LOGGER.debug("TrackEditor apply - no data")
             return
 
@@ -174,6 +189,8 @@ class TrackEditor(QScrollArea):
         ))
 
         datatypes.apply_checkbox_fields(self.data, (
+            ('heading', self.heading, False),
+            ('new_disc', self.new_disc, False),
             ('explicit', self.explicit, False),
         ))
 
@@ -199,18 +216,18 @@ class TrackListEditor(QSplitter):
     class TrackItem(QListWidgetItem):
         """ an item in the track listing """
 
-        def __init__(self, track_num: int, track: datatypes.TrackData):
+        def __init__(self, track: datatypes.TrackData, track_num: tuple = (None, None)):
             super().__init__()
             self.track_number = track_num
             self.track_data = track
             self.update_name()
 
-        def set_track_num(self, track_num: int):
+        def set_track_num(self, disc_num: int, track_num: int):
             """ Update the track number for this one """
-            self.track_number = track_num
+            self.track_number = (disc_num, track_num)
             self.update_name()
 
-        def reset(self, track_num: int, data: datatypes.TrackData):
+        def reset(self, track_num: tuple, data: datatypes.TrackData):
             """ Reset the track listing from a new tracklist
 
             :param list data: album['data']
@@ -228,6 +245,9 @@ class TrackListEditor(QSplitter):
         def update_name(self):
             """ Update the display name """
             self.setText(self.display_name)
+            font = self.font()
+            font.setBold(self.track_data.get('heading', False))
+            self.setFont(font)
 
         @property
         def display_name(self):
@@ -240,7 +260,13 @@ class TrackListEditor(QSplitter):
             else:
                 title = "(unknown)"
 
-            return f"{self.track_number + 1}. {title}"
+            disc_num, track_num = self.track_number
+            if track_num:
+                title = f'{track_num}. {title}'
+                if disc_num:
+                    title = f'{disc_num}-{title}'
+
+            return title
 
     class TrackList(QListWidget):
         """ The actual track listing panel """
@@ -300,19 +326,37 @@ class TrackListEditor(QSplitter):
                                                  record_undo=parent.record_undo))
         left_panel.addWidget(self.track_listing)
 
-        self.button_add = QPushButton("+")
+        self.button_add = QToolButton()
+        self.button_add.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.DocumentNew))
         self.button_add.clicked.connect(self.add_track_button)
-        self.button_delete = QPushButton("-")
+        self.button_add.setToolTip('Add audio files')
+
+        self.button_add_empty = QToolButton()
+        self.button_add_empty.setIcon(
+            QIcon.fromTheme(QIcon.ThemeIcon.MailMessageNew))
+        self.button_add_empty.clicked.connect(self.add_empty_button)
+        self.button_add_empty.setToolTip('Add empty track')
+
+        self.button_delete = QToolButton()
+        self.button_delete.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.EditDelete))
         self.button_delete.clicked.connect(self.delete_track)
-        self.button_move_up = QPushButton("^")
+        self.button_delete.setToolTip('Remove selected track')
+
+        self.button_move_up = QToolButton()
+        self.button_move_up.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.GoUp))
         self.button_move_up.clicked.connect(self.move_up)
-        self.button_move_down = QPushButton("v")
+        self.button_move_up.setToolTip('Move track up')
+
+        self.button_move_down = QToolButton()
+        self.button_move_down.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.GoDown))
         self.button_move_down.clicked.connect(self.move_down)
+        self.button_move_down.setToolTip('Move track down')
 
         buttons = QHBoxLayout(self)
         buttons.setSpacing(0)
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.addWidget(self.button_add)
+        buttons.addWidget(self.button_add_empty)
         buttons.addWidget(self.button_delete)
         buttons.addStretch(1000)
         buttons.addWidget(self.button_move_up)
@@ -342,14 +386,14 @@ class TrackListEditor(QSplitter):
             LOGGER.warning("Sync error: Track listing had %d, expected %d",
                            self.track_listing.count(), len(data))
 
-        for idx, track in enumerate(data):
+        for idx, (track, track_num, disc_num) in enumerate(util.enumerate_tracks(data)):
             item = typing.cast(TrackListEditor.TrackItem,
                                self.track_listing.item(idx))
             if item:
-                item.reset(idx, track)
+                item.reset((disc_num, track_num), track)
             else:
                 self.track_listing.addItem(
-                    TrackListEditor.TrackItem(idx, track))
+                    TrackListEditor.TrackItem(track, (disc_num, track_num)))
 
         while self.track_listing.count() > len(data):
             self.track_listing.takeItem(self.track_listing.count() - 1)
@@ -370,10 +414,14 @@ class TrackListEditor(QSplitter):
         for row in range(self.track_listing.count()):
             item = typing.cast(TrackListEditor.TrackItem,
                                self.track_listing.item(row))
-            item.set_track_num(row)
             item.apply()
             LOGGER.debug("  -- append %s", item.display_name)
             self.data.append(item.track_data)
+
+        for row, (_, track_num, disc_num) in enumerate(util.enumerate_tracks(self.data)):
+            item = typing.cast(TrackListEditor.TrackItem,
+                               self.track_listing.item(row))
+            item.set_track_num(disc_num, track_num)
 
     def set_item(self, row):
         """ Signal handler for row change """
@@ -409,6 +457,16 @@ class TrackListEditor(QSplitter):
 
         self.add_files(filenames)
 
+    def add_empty_button(self):
+        """ Add an empty track to the bottom of the list """
+        LOGGER.debug("TrackListEditor.add_empty_button")
+        self.album_editor.record_undo()
+        track: typing.Dict[str, typing.Any] = {}
+        self.track_listing.addItem(
+            TrackListEditor.TrackItem(track))
+        self.data.append(track)
+        self.apply()
+
     @property
     def current_row(self):
         """ The current selected row """
@@ -427,7 +485,7 @@ class TrackListEditor(QSplitter):
             _, title = util.guess_track_title(filename)
             track = {'filename': filename, 'title': title}
             self.track_listing.addItem(
-                TrackListEditor.TrackItem(len(self.data), track))
+                TrackListEditor.TrackItem(track))
             self.data.append(track)
         self.apply()
 

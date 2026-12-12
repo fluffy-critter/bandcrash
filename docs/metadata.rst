@@ -29,6 +29,12 @@ For the sake of clarity, here is a JSON file that represents a simple album.
              ]
           },
           {
+            "title": "Bonus content",
+            "heading": true,
+            "new_disc": true,
+            "numbered": false
+          },
+          {
              "filename": "third track.wav",
              "title": "Yet another track",
              "preview": false,
@@ -86,7 +92,7 @@ Each track can include the following metadata values:
 * **filename**: The audio file to encode into the final output track (ideally a lossless format, but anything supported by FLAC will work)
 * **group**: The grouping of the track; for example, the title of a multi-movement piece.
 * **title**: The title of this track, or the name of the movement if it's part of a group.
-* **artist**: The specific artist for this track, if different from the album; useful for guest artists (e.g. "Sockpuppet ft. The Richard Donner Party")
+* **artist**: The specific artist for this track, if different from the album; useful for guest artists (e.g. "Sockpuppet ft. The Richard Donner Party") or multi-artist compilations
 * **composer**: The composer of this track
 * **cover_of**: If this is a cover song, this is the original performing artist
 * **genre**: The genre of this track
@@ -96,6 +102,9 @@ Each track can include the following metadata values:
 * **hidden**: A boolean value; if set to true, hides the track from the web player entirely (defaults to false)
 * **preview**: A boolean value; if set to true, generates a preview of this track (defaults to true)
 * **explicit**: Whether this track contains explicit content (Defaults to false)
+* **new_disc**: Whether this track starts a new disc in a multi-disc collection (Defaults to false)
+* **heading**: Whether this track's title should be styled as a section heading (Defaults to false)
+* **numbered**: Whether this track allocates a track number in the numbering sequence (Defaults to true, *unless* this is a heading and there is no filename)
 
 Player configuration
 --------------------

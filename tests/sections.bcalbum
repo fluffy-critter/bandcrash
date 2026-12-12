@@ -1,0 +1,56 @@
+{
+   "artist": "Test artist",
+   "year": 2027,
+   "title": "Test album",
+   "artwork": "album/album_cover.png",
+   "genre": "blipcore",
+   "tracks": [
+      {
+         "title": "DISC 1: The Beginning",
+         "new_disc": true,
+         "heading": true
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 1 track 1"
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 1 track 2"
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 1 track 3"
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 1 track 4"
+      },
+      {
+         "title": "DISC 2: The end",
+         "heading": true,
+         "new_disc": true
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 2 track 1"
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 2 track 2"
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 2 track 3 (section)",
+         "heading": true
+      },
+      {
+         "filename": "album/test track.wav",
+         "title": "disc 2 track 4"
+      }
+   ],
+   "theme": {},
+   "_gui": {
+      "lastdir": {}
+   }
+}

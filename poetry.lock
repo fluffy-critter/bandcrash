@@ -135,14 +135,14 @@ dev = ["freezegun (>=1.0,<2.0)", "jinja2 (>=3.0)", "pytest (>=6.0)", "pytest-cov
 
 [[package]]
 name = "camptown"
-version = "0.3.21"
+version = "0.4.0"
 description = "Semantic-HTML player engine"
 optional = false
 python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "camptown-0.3.21-py3-none-any.whl", hash = "sha256:1fb4b8d7e4c6a39f0071527e63c78b8809c93d38c36a67f0e9ec0d983e5e9a91"},
-    {file = "camptown-0.3.21.tar.gz", hash = "sha256:6530b9228b7b3815b329bf2ca6c9ee48f7b89d84bfd49d2cd79529e5d064571a"},
+    {file = "camptown-0.4.0-py3-none-any.whl", hash = "sha256:c772e4c4f39271aef29ae023f479c2035c89b8882e10d2453779bd2cac04a9ef"},
+    {file = "camptown-0.4.0.tar.gz", hash = "sha256:1a8b54f61996374de4659b0c7b83f11d9b28babe59e9b124d79b03d0c6bc77c6"},
 ]
 
 [package.dependencies]
@@ -1685,4 +1685,4 @@ gui = ["pyside6"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.15"
-content-hash = "7ac5b6ecf3b5ba90566cf4a869ac2f5cd145504e126d384ca18ccef78df19886"
+content-hash = "3d6beb3e79ebb4db0f9f7913de0e2af58e2382e26d5d9fb4385101abbb683ccc"

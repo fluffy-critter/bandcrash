@@ -705,6 +705,7 @@ class AlbumEditor(QMainWindow):
         """Save the file to disk"""
         LOGGER.debug("AlbumEditor.save")
         self.apply()
+
         if not self.filename:
             return self.save_as()
 
