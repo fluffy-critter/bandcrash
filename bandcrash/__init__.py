@@ -19,6 +19,7 @@ import subprocess
 import typing
 
 import PIL.Image
+from mutagen import flac, id3, oggvorbis
 
 from . import cdda, encoding, images, util
 
@@ -145,7 +146,8 @@ class Bandcrash:
 
             if 'lyrics' in track:
                 track['lyrics'] = util.get_multiline_text(
-                    track['lyrics'], self.config.input_dir)
+                    track['lyrics'],
+                    base_dir=self.config.input_dir)
 
         # apply the track and disc number metadata for multi-disc sets
         for track, track_num, disc_num in util.enumerate_tracks(album['tracks']):
@@ -324,8 +326,6 @@ class Bandcrash:
 
         :returns: output path
         """
-        from mutagen import id3
-
         self.ffmpeg.convert(in_path, out_path, encode_args)
 
         art_tags = None
@@ -363,8 +363,6 @@ class Bandcrash:
 
     def encode_ogg(self, album, track, in_path, out_path, encode_args, cover_art):
         """ Encode a track as ogg vorbis """
-        from mutagen import oggvorbis
-
         self.ffmpeg.convert(in_path, out_path, encode_args)
 
         tags = oggvorbis.OggVorbis(out_path)
@@ -385,8 +383,6 @@ class Bandcrash:
 
     def encode_flac(self, album, track, in_path, out_path, encode_args, cover_art):
         """ Encode a track as ogg vorbis """
-        from mutagen import flac
-
         self.ffmpeg.convert(in_path, out_path, encode_args)
 
         tags = flac.FLAC(out_path)
@@ -411,8 +407,6 @@ class Bandcrash:
         """ encode a preview mp3, which also requires generating a filename from md5,
             and doesn't need any tags et al
             """
-        from mutagen import id3
-
         if in_path in filemap:
             # We've already generated a preview for this file, so we can fast-exit
             LOGGER.info("Already generated %s -> %s",

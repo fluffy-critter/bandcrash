@@ -52,7 +52,6 @@ class Player:
                 ('title', 'title'),
                 ('explicit', 'explicit'),
                 ('artwork_preview', 'artwork'),
-                ('lyrics', 'lyrics'),
                 ('about', 'about'),
                 ('duration', 'duration'),
                 ('heading', 'heading'),
@@ -61,6 +60,8 @@ class Player:
             ):
                 if key in track:
                     out[tgt] = track[key]
+            if track.get('lyrics'):
+                out['lyrics'] = track['lyrics'].splitlines()
             if track.get('group'):
                 out['title'] = f"{track['group']}: {track.get('title', '(no title)')}"
             info['tracks'].append(out)

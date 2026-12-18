@@ -5,6 +5,7 @@ import re
 import subprocess
 
 import smartquote
+from mutagen import flac, id3
 
 from . import images, util
 
@@ -89,8 +90,6 @@ class FFmpeg:
 
 def tag_mp3(out_path, frames, *, art_tags=None):
     """ Set the id3 tags for an MP3 file """
-    from mutagen import id3
-
     tags = id3.ID3()
 
     for frame, val in frames.items():
@@ -137,8 +136,6 @@ def tag_vorbis(tags, album, track):
 
 def make_flac_picture(img, picture_type, desc):
     """ Given an image tag spec, generate a FLAC Picture element """
-    from mutagen import flac
-
     pic = flac.Picture()
     pic.type = picture_type
     pic.desc = desc
