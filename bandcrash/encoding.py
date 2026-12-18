@@ -26,10 +26,12 @@ class FFmpeg:
         ).stdout.decode()
 
         if 'mp3' in targets and 'libmp3lame' not in output:
-            raise RuntimeError("mp3 format requested but FFmpeg wasn't built with libmp3lame")
+            raise RuntimeError(
+                "mp3 format requested but FFmpeg wasn't built with libmp3lame")
 
         if 'ogg' in targets and 'libvorbis' not in output:
-            raise RuntimeError("ogg format requested but FFmpeg wasn't built with libvorbis")
+            raise RuntimeError(
+                "ogg format requested but FFmpeg wasn't built with libvorbis")
 
     def get_duration(self, infile):
         """ Get the duration of an audio file, in seconds """
