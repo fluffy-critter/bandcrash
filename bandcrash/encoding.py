@@ -3,6 +3,7 @@ import logging
 import os.path
 import re
 import subprocess
+import tempfile
 
 import smartquote
 from mutagen import flac, id3
@@ -54,7 +55,7 @@ class FFmpeg:
         return 0
 
     def convert(self, infile, outfile, args):
-        """ Run the encoder, deleting the file if it fails
+        """ Replace the destination only after the encoder succeeds
 
         :param str infile: Input file path
         :param str outfile: Output file path
@@ -68,22 +69,22 @@ class FFmpeg:
         if util.is_newer(infile, outfile):
             try:
                 LOGGER.debug("Converting %s -> %s [%s]", infile, outfile, args)
-                subprocess.run([self.path,
-                                '-hide_banner', '-loglevel', 'error',
-                                '-nostdin',
-                                '-i', infile,
-                                *args,
-                                '-y', outfile], check=True,
-                               capture_output=True,
-                               creationflags=getattr(
-                                   subprocess, 'CREATE_NO_WINDOW', 0),
-                               )
+                # Keep the extension for FFmpeg and stay on the destination filesystem.
+                parent = os.path.dirname(os.path.abspath(outfile))
+                with tempfile.TemporaryDirectory(dir=parent) as workdir:
+                    staged = os.path.join(workdir, 'output' + os.path.splitext(outfile)[1])
+                    subprocess.run(
+                        [self.path, '-hide_banner', '-loglevel', 'error',
+                         '-nostdin', '-i', infile, *args, '-y', staged],
+                        check=True, capture_output=True,
+                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                    )
+                    os.replace(staged, outfile)
             except subprocess.CalledProcessError as err:
-                os.remove(outfile)
+                detail = (err.stderr or err.stdout or b'').decode(errors='replace').strip()
                 raise RuntimeError(
-                    f'Error {err.returncode} encoding {outfile}: {err.output}') from err
+                    f'Error {err.returncode} encoding {outfile}: {detail}') from err
             except KeyboardInterrupt as err:
-                os.remove(outfile)
                 raise RuntimeError(
                     f'User aborted while encoding {outfile}') from err
 
