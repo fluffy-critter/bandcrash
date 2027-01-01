@@ -225,7 +225,7 @@ class Bandcrash:
                     butler_channel = 'html'
                 else:
                     butler_channel = target
-                butler_channel = f'{butler_target}/{butler_prefix}{butler_channel}'
+                butler_channel = f'{butler_target}:{butler_prefix}{butler_channel}'
 
                 LOGGER.info("Scheduling butler upload to %s:%s for %s",
                             butler_target, butler_channel, target)
