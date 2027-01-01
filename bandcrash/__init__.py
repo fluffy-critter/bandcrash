@@ -175,7 +175,7 @@ class Bandcrash:
             ('mp3', True),
             ('ogg', True),
             ('flac', True),
-            ('zip', False),
+            ('zip', True),
             ('cdda', False),
             ('butler', bool(album.get('butler_target'))),
             ('cleanup', True),
